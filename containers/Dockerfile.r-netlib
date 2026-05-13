@@ -1,0 +1,173 @@
+# =============================================================================
+# Dockerfile.r-netlib — R 4.5.3 + Seurat 5 + reference NETLIB BLAS
+# Based on scell-01/Dockerfile (AlmaLinux, R from source, renv.lock restore)
+# =============================================================================
+# Build from project root: docker build -f containers/Dockerfile.r-netlib .
+# =============================================================================
+
+# ==================== 1. Builder stage ====================
+FROM almalinux:10 AS builder
+
+ARG R_VERSION=4.5.3
+
+ENV TZ=Etc/UTC \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    R_VERSION=${R_VERSION} \
+    R_HOME=/opt/R/${R_VERSION} \
+    R_LIBS_USER=/opt/R/library \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1
+
+ENV PATH=${R_HOME}/bin:${PATH}
+
+# Install build dependencies
+RUN dnf -y install epel-release dnf-plugins-core && \
+    dnf config-manager --set-enabled crb && \
+    dnf -y update && \
+    dnf -y --allowerasing install \
+    wget \
+    which \
+    curl \
+    git \
+    perl \
+    cmake \
+    libgit2-devel \
+    glpk-devel \
+    ca-certificates \
+    pkgconfig \
+    gcc-c++ \
+    gcc \
+    gfortran \
+    make \
+    bzip2-devel \
+    libcurl-devel \
+    openssl-devel \
+    libicu-devel \
+    libxml2-devel \
+    zlib-devel \
+    pcre2-devel \
+    xz-devel \
+    readline-devel \
+    libXt-devel \
+    libX11-devel \
+    cairo-devel \
+    libjpeg-turbo-devel \
+    libpng-devel \
+    libtiff-devel \
+    freetype-devel \
+    fontconfig-devel \
+    harfbuzz-devel \
+    fribidi-devel \
+    hdf5-devel \
+    blas-devel \
+    lapack-devel \
+    texinfo \
+    && dnf clean all
+
+# Download and compile R from source — linked to reference NETLIB BLAS
+RUN cd /tmp && \
+    wget https://cran.r-project.org/src/base/R-4/R-${R_VERSION}.tar.gz && \
+    tar -xzf R-${R_VERSION}.tar.gz && \
+    cd R-${R_VERSION} && \
+    ./configure \
+        --prefix=/opt/R/${R_VERSION} \
+        --enable-R-shlib \
+        --enable-memory-profiling \
+        --with-blas \
+        --with-lapack \
+        --with-x=no \
+        --with-cairo \
+        --with-libpng \
+        --with-jpeglib \
+        --with-libtiff && \
+    make -j$(nproc) && \
+    make install && \
+    cd / && \
+    rm -rf /tmp/R-${R_VERSION}*
+
+# Install renv
+RUN Rscript -e "install.packages('renv', repos='https://cloud.r-project.org/')"
+
+# Copy only renv.lock to install packages
+WORKDIR /tmp/renv-install
+COPY renv.lock .
+
+# Install all packages from renv.lock into system library
+RUN Rscript -e "renv::consent(provided=TRUE)" && \
+    Rscript -e "options(renv.config.install.from.source='always', repos=c(CRAN='https://cloud.r-project.org')); renv::restore(lockfile='renv.lock', prompt=FALSE, library=Sys.getenv('R_LIBS_USER'))"
+
+# Clean up
+RUN rm -rf /tmp/renv-install
+
+# Make library read-only
+RUN chmod -R a-w "${R_LIBS_USER}"
+
+# ==================== 2. Runtime stage ====================
+FROM almalinux:10
+
+ARG R_VERSION=4.5.3
+
+ENV R_VERSION=${R_VERSION} \
+    R_HOME=/opt/R/${R_VERSION} \
+    TZ=Etc/UTC \
+    LANG=en_US.UTF-8 \
+    LC_ALL=en_US.UTF-8 \
+    R_LIBS_USER=/opt/R/library \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1
+
+ENV PATH=${R_HOME}/bin:${PATH}
+
+# Install runtime dependencies only
+RUN dnf -y install epel-release dnf-plugins-core && \
+    dnf config-manager --set-enabled crb && \
+    dnf -y update && \
+    dnf -y --allowerasing install \
+    which \
+    curl \
+    ca-certificates \
+    glibc-langpack-en \
+    glibc-locale-source \
+    glpk \
+    libgit2 \
+    openssl-libs \
+    libicu \
+    libxml2 \
+    libjpeg-turbo \
+    libpng \
+    libtiff \
+    freetype \
+    fontconfig \
+    harfbuzz \
+    fribidi \
+    bzip2-libs \
+    zlib \
+    readline \
+    libX11 \
+    libXt \
+    libgfortran \
+    blas \
+    lapack \
+    cairo \
+    pcre2 \
+    xz-libs \
+    hdf5 \
+    && dnf clean all
+
+# Set up locale
+RUN localedef -i en_US -f UTF-8 en_US.UTF-8
+
+# Copy R installation from builder
+COPY --from=builder /opt/R/${R_VERSION} /opt/R/${R_VERSION}
+
+# Copy installed R packages from builder
+COPY --from=builder /opt/R/library /opt/R/library
+
+WORKDIR /workspace
+
+# Verify R installation
+RUN R --version && \
+    Rscript -e "library(Seurat); cat('Seurat:', as.character(packageVersion('Seurat')), '\n')"
+
+CMD ["R", "--no-save"]

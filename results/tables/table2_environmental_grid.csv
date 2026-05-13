@@ -1,0 +1,7 @@
+axis,comparator,n_pairs,ari_eq_1,pct_ari_eq_1,median_ari,min_ari,knn_identical_pct
+BLAS (NETLIB / OpenBLAS / MKL),RANN (exact KD-tree),360,360,1,1,1,1
+ISA (SSE 4.2 / AVX2 / AVX-512),RANN (exact KD-tree),240,240,1,1,1,1
+Coretype (Prescott / Nehalem / Haswell / Zen vs SkylakeX),RANN (exact KD-tree),480,480,1,1,1,1
+Threading (1 / 2 / 4),RANN (exact KD-tree),240,240,1,1,1,1
+Host vs Docker,RANN (exact KD-tree),240,240,1,1,1,1
+"Seed (30 seeds, fixed environment)",RANN (exact KD-tree),116,0,0,0.98777982496148,0.793382323327061,1

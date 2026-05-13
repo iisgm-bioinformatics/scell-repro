@@ -1,0 +1,203 @@
+# =============================================================================
+# Dockerfile.r-mkl — R 4.5.3 + Seurat 5 + Intel MKL
+# =============================================================================
+# Build from project root: docker build -f containers/Dockerfile.r-mkl .
+# =============================================================================
+
+# ==================== 1. Builder stage ====================
+FROM almalinux:10 AS builder
+
+ARG R_VERSION=4.5.3
+
+ENV TZ=Etc/UTC \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    R_VERSION=${R_VERSION} \
+    R_HOME=/opt/R/${R_VERSION} \
+    R_LIBS_USER=/opt/R/library \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1
+
+ENV PATH=${R_HOME}/bin:${PATH}
+
+# Install build dependencies + Intel oneAPI MKL
+RUN dnf -y install epel-release dnf-plugins-core && \
+    dnf config-manager --set-enabled crb && \
+    dnf -y update && \
+    rpm --import https://yum.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB && \
+    printf "[oneAPI]\nname=Intel oneAPI\nbaseurl=https://yum.repos.intel.com/oneapi\nenabled=1\ngpgcheck=1\ngpgkey=https://yum.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB\n" \
+        > /etc/yum.repos.d/oneAPI.repo && \
+    dnf -y --allowerasing install \
+    wget \
+    which \
+    curl \
+    git \
+    perl \
+    cmake \
+    libgit2-devel \
+    glpk-devel \
+    ca-certificates \
+    pkgconfig \
+    gcc-c++ \
+    gcc \
+    gfortran \
+    make \
+    bzip2-devel \
+    libcurl-devel \
+    openssl-devel \
+    libicu-devel \
+    libxml2-devel \
+    zlib-devel \
+    pcre2-devel \
+    xz-devel \
+    readline-devel \
+    libXt-devel \
+    libX11-devel \
+    cairo-devel \
+    libjpeg-turbo-devel \
+    libpng-devel \
+    libtiff-devel \
+    freetype-devel \
+    fontconfig-devel \
+    harfbuzz-devel \
+    fribidi-devel \
+    hdf5-devel \
+    lapack-devel \
+    texinfo \
+    intel-oneapi-mkl-devel \
+    && dnf clean all
+
+# Set MKL environment for build
+ENV MKL_ROOT=/opt/intel/oneapi/mkl/latest
+ENV MKL_INTERFACE_LAYER=LP64
+ENV MKL_THREADING_LAYER=SEQUENTIAL
+
+# Download and compile R from source — linked to Intel MKL
+RUN cd /tmp && \
+    wget https://cran.r-project.org/src/base/R-4/R-${R_VERSION}.tar.gz && \
+    tar -xzf R-${R_VERSION}.tar.gz && \
+    cd R-${R_VERSION} && \
+    ./configure \
+        --prefix=/opt/R/${R_VERSION} \
+        --enable-R-shlib \
+        --enable-memory-profiling \
+        --with-blas="-L${MKL_ROOT}/lib -lmkl_rt" \
+        --with-x=no \
+        --with-cairo \
+        --with-libpng \
+        --with-jpeglib \
+        --with-libtiff && \
+    make -j$(nproc) && \
+    make install && \
+    cd / && \
+    rm -rf /tmp/R-${R_VERSION}*
+
+# Replace R's built-in BLAS with MKL (standard approach for R + MKL)
+RUN cd /opt/R/${R_VERSION}/lib64/R/lib && \
+    mv libRblas.so libRblas.so.orig && \
+    ln -s ${MKL_ROOT}/lib/libmkl_rt.so libRblas.so && \
+    echo "${MKL_ROOT}/lib" > /etc/ld.so.conf.d/mkl.conf && \
+    ldconfig
+
+# Install renv
+RUN Rscript -e "install.packages('renv', repos='https://cloud.r-project.org/')"
+
+# Copy only renv.lock to install packages
+WORKDIR /tmp/renv-install
+COPY renv.lock .
+
+# Install all packages from renv.lock into system library
+RUN Rscript -e "renv::consent(provided=TRUE)" && \
+    Rscript -e "options(renv.config.install.from.source='always', repos=c(CRAN='https://cloud.r-project.org')); renv::restore(lockfile='renv.lock', prompt=FALSE, library=Sys.getenv('R_LIBS_USER'))"
+
+# Clean up
+RUN rm -rf /tmp/renv-install
+
+# Make library read-only
+RUN chmod -R a-w "${R_LIBS_USER}"
+
+# ==================== 2. Runtime stage ====================
+FROM almalinux:10
+
+ARG R_VERSION=4.5.3
+
+ENV R_VERSION=${R_VERSION} \
+    R_HOME=/opt/R/${R_VERSION} \
+    TZ=Etc/UTC \
+    LANG=en_US.UTF-8 \
+    LC_ALL=en_US.UTF-8 \
+    R_LIBS_USER=/opt/R/library \
+    OPENBLAS_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1
+
+ENV PATH=${R_HOME}/bin:${PATH}
+
+# MKL runtime configuration
+ENV MKL_INTERFACE_LAYER=LP64
+ENV MKL_THREADING_LAYER=SEQUENTIAL
+
+# Install runtime dependencies + Intel MKL runtime
+RUN dnf -y install epel-release dnf-plugins-core && \
+    dnf config-manager --set-enabled crb && \
+    dnf -y update && \
+    rpm --import https://yum.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB && \
+    printf "[oneAPI]\nname=Intel oneAPI\nbaseurl=https://yum.repos.intel.com/oneapi\nenabled=1\ngpgcheck=1\ngpgkey=https://yum.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB\n" \
+        > /etc/yum.repos.d/oneAPI.repo && \
+    dnf -y --allowerasing install \
+    which \
+    curl \
+    ca-certificates \
+    glibc-langpack-en \
+    glibc-locale-source \
+    glpk \
+    libgit2 \
+    openssl-libs \
+    libicu \
+    libxml2 \
+    libjpeg-turbo \
+    libpng \
+    libtiff \
+    freetype \
+    fontconfig \
+    harfbuzz \
+    fribidi \
+    bzip2-libs \
+    zlib \
+    readline \
+    libX11 \
+    libXt \
+    libgfortran \
+    lapack \
+    cairo \
+    pcre2 \
+    xz-libs \
+    hdf5 \
+    intel-oneapi-runtime-mkl \
+    && dnf clean all
+
+# Set up locale
+RUN localedef -i en_US -f UTF-8 en_US.UTF-8
+
+# Copy R installation from builder
+COPY --from=builder /opt/R/${R_VERSION} /opt/R/${R_VERSION}
+
+# Copy installed R packages from builder
+COPY --from=builder /opt/R/library /opt/R/library
+
+# Fix MKL symlink for runtime path and set ld path
+RUN MKL_RUNTIME_LIB=$(find /opt/intel -name 'libmkl_rt.so' -print -quit 2>/dev/null) && \
+    cd /opt/R/${R_VERSION}/lib64/R/lib && \
+    rm -f libRblas.so && \
+    ln -s "${MKL_RUNTIME_LIB}" libRblas.so && \
+    dirname "${MKL_RUNTIME_LIB}" > /etc/ld.so.conf.d/mkl.conf && \
+    ldconfig
+
+WORKDIR /workspace
+
+# Verify R installation and MKL linkage
+RUN R --version && \
+    Rscript -e "si <- sessionInfo(); cat('BLAS:', si\$BLAS, '\n')" && \
+    ldd /opt/R/${R_VERSION}/lib64/R/lib/libRblas.so | head -5 && \
+    Rscript -e "library(Seurat); cat('Seurat:', as.character(packageVersion('Seurat')), '\n')"
+
+CMD ["R", "--no-save"]

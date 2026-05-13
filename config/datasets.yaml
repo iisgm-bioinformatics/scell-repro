@@ -1,0 +1,55 @@
+# =============================================================================
+# Dataset Definitions
+# scell-repro: Computational reproducibility in scRNA-seq with Seurat
+# =============================================================================
+# All datasets are public, from 10x Genomics, <=10k cells.
+# URLs point to the filtered feature-barcode matrix (HDF5 format).
+
+datasets:
+  pbmc10k:
+    name: "PBMC 10k v3"
+    description: "10k PBMCs from a Healthy Donor (v3 chemistry)"
+    organism: "Homo sapiens"
+    cells_approx: 10000
+    complexity: "low"
+    purpose: "Base case, standard benchmark with discrete clusters (T, B, monocytes, NK)"
+    chemistry: "3' v3"
+    url: "https://cf.10xgenomics.com/samples/cell-exp/3.0.0/pbmc_10k_v3/pbmc_10k_v3_filtered_feature_bc_matrix.h5"
+    md5: "563fb0c8cae8a4410a26ac62bd2a3c1f"
+    output_prefix: "pbmc10k"
+
+  mouse_brain:
+    name: "Mouse Brain E18 5k"
+    description: "5k Mouse E18 Combined Cortex, Hippocampus and Subventricular Zone Cells"
+    organism: "Mus musculus"
+    cells_approx: 5000
+    complexity: "medium-high"
+    purpose: "Generalization to continuous biology, different organism"
+    chemistry: "Universal 3' v3.1"
+    url: "manual_download"  # Requires 10x Genomics account; dataset: 5k Mouse E18 Combined Cortex, Hippocampus and Subventricular Zone Cells
+    md5: "04a0c4a7cf54fdb0fab0f2271af04603"
+    output_prefix: "mouse_brain"
+
+  pbmc5k:
+    name: "PBMC 5k Donor 1"
+    description: "5k Human PBMCs (Donor 1) with Automated Cell Annotation"
+    organism: "Homo sapiens"
+    cells_approx: 5000
+    complexity: "low"
+    purpose: "Control for preparation/scale effect, same biology as pbmc10k"
+    chemistry: "Universal 3' v4"
+    url: "manual_download"  # Requires 10x Genomics account; dataset: 5k Human PBMCs (Donor 1)
+    md5: "9945e1b94d62375d4b845ac8cc2bbae9"
+    output_prefix: "pbmc5k"
+
+  heart_e18:
+    name: "Mouse Heart E18 10k"
+    description: "10k Heart Cells from an E18 mouse (v3 chemistry)"
+    organism: "Mus musculus"
+    cells_approx: 10000
+    complexity: "high"
+    purpose: "Continuous trajectory: cardiomyocyte maturation, endothelial development, fibroblast lineages"
+    chemistry: "Universal 3' v3"
+    url: "manual_download"  # 10x Genomics public dataset: 10k Heart Cells from an E18 mouse (v3 chemistry)
+    md5: "e878037dc364d0f1c1aa3845e8a5f7c2"
+    output_prefix: "heart_e18"

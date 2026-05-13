@@ -1,0 +1,93 @@
+# R
+.Rhistory
+.RData
+.Rproj.user
+*.Rproj
+
+# renv
+renv/library/
+renv/local/
+renv/cellar/
+renv/lock/
+renv/python/
+renv/sandbox/
+renv/staging/
+
+# ---------------------------------------------------------------------------
+# Results and raw outputs — NEVER commit, regardless of location.
+# These are regenerable by running the pipeline + src/R/3*_*.R and do not
+# belong in version control. Global patterns (not path-scoped) so that a
+# file placed in a new directory by mistake still gets caught.
+# ---------------------------------------------------------------------------
+
+# R binary objects (Seurat outputs, saved models, etc.)
+*.rds
+*.RDS
+*.rda
+*.RData
+
+# Figure binaries (regenerable from results/*.csv via 30_generate_figures.R)
+*.tiff
+*.tif
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.svg
+*.eps
+
+# Large data / array formats
+*.h5
+*.h5ad
+*.parquet
+*.feather
+*.pkl
+*.npy
+*.npz
+*.tar.gz
+*.gz
+
+# ---------------------------------------------------------------------------
+# Path-scoped result outputs (regenerable from committed scripts).
+# ---------------------------------------------------------------------------
+
+# Per-run directories produced by the pipeline
+results/runs/*/
+
+# Run logs (regenerable, grow with each experiment)
+results/*.log
+results/logs/
+
+# Aggregated analysis outputs (regenerable by running src/R/1*_compare_*.R)
+results/*.csv
+results/csv/
+
+# Per-run session metadata JSON (derivable from .rds + meta.json in run dirs)
+results/session_logs/
+
+# Descoped exploratory analyses
+results/coretype_test/
+
+# Literature PDFs (downloaded for personal reading; never commit)
+docs/paper/literature/
+
+# Raw input data (downloaded; regenerable from public sources)
+data/tabula_muris_marrow/
+
+# Claude Code project-local settings
+.claude/
+
+# Docker build cache
+containers/*.tar
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary
+*.tmp
+*.bak
+*~
+
+# Environment
+.env

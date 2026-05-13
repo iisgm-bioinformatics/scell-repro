@@ -1,0 +1,6 @@
+axis,pair_definition,n_pairs,n_datasets,n_seeds,rann_n,annoy_n,source_rann,source_annoy,subtotal
+BLAS,"NETLIB-OpenBLAS, NETLIB-MKL, OpenBLAS-MKL",3,4,30,360,360,results/csv/blas_exact_results.csv,results/csv/blas_annoy_results.csv,720
+ISA,"AVX-512 vs AVX2, AVX-512 vs SSE 4.2",2,4,30,240,240,results/csv/isa_rann_results.csv,results/csv/isa_annoy_results.csv,480
+Coretype,SkylakeX vs Prescott / Nehalem / Haswell / Zen,4,4,30,480,480,results/csv/coretype_rann.csv,results/csv/coretype_annoy.csv,960
+Threading,"t1 vs t2, t1 vs t4",2,4,30,240,240,results/csv/threading_exact_results.csv,results/csv/threading_annoy_results.csv,480
+Host vs Docker,"host-NETLIB vs Docker-NETLIB, host-OpenBLAS vs Docker-OpenBLAS",2,4,30,240,240,results/csv/host_vs_docker_rann.csv,results/csv/host_vs_docker_annoy.csv,480
