@@ -295,6 +295,57 @@ fig5 <- ggplot(umap_dt, aes(x = umap1, y = umap2, colour = cluster)) +
 save_tiff("fig5_umap_blas.tiff", fig5, width = 8, height = 9)
 
 # =============================================================================
+# Figure 6: dimensional-confinement mechanism (Davis--Kahan)
+# Per-PC eigenvalue gap (data spectrum) vs sign-aligned PCA drift max|D|.
+# The gap collapses toward the high PCs; the BLAS/ISA/coretype drift stays at
+# machine precision until the gap collapses past it, then explodes. The
+# dims = 1:30 cut keeps the pipeline inside the protected zone; dims = 1:50
+# reaches the collapse. Data: eigenvalue_gap_drift.csv (script 34).
+# =============================================================================
+cat("--- Fig 6: dimensional-confinement mechanism ---\n")
+
+gap_drift <- fread(csv_path("eigenvalue_gap_drift.csv"))
+# Gap is a property of the reference spectrum (~equal across factors): average
+# it. Drift: worst case across the three PCA-perturbing factors.
+mech <- gap_drift[, .(gap = mean(gap), drift = max(max_abs_drift_pooled)),
+                  by = .(dataset, pc)]
+mech[, dataset_label := factor(ds_labels[dataset], levels = ds_levels)]
+mech_long <- melt(mech, id.vars = c("dataset", "dataset_label", "pc"),
+                  measure.vars = c("gap", "drift"),
+                  variable.name = "quantity", value.name = "value")
+mech_long[, quantity := factor(
+  fifelse(quantity == "gap", "Eigenvalue gap", "PCA drift  max|Δ|"),
+  levels = c("Eigenvalue gap", "PCA drift  max|Δ|"))]
+# gap is undefined at the last PC (no lambda_{51}); drop those NA points so the
+# gap line ends at PC 49 while the drift line runs to PC 50.
+mech_long <- mech_long[!is.na(value)]
+
+# Panel A (result): ARI by environmental factor, pooled across datasets. The five
+# environmental factors sit at 1.000; only the seed control spreads (Louvain floor).
+pA <- ggplot(ari_all, aes(x = factor, y = ari, fill = factor)) +
+  geom_boxplot(outlier.size = 0.4, width = 0.6) +
+  scale_fill_manual(values = factor_palette, guide = "none") +
+  scale_y_continuous(limits = c(0.78, 1.005), breaks = seq(0.80, 1.00, 0.05)) +
+  labs(x = NULL, y = "ARI", tag = "A") +
+  theme_pub + theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+# Panel B (mechanism): per-PC eigenvalue gap vs sign-aligned PCA drift, by dataset.
+pB <- ggplot(mech_long, aes(x = pc, y = value, colour = quantity)) +
+  geom_vline(xintercept = 30, linetype = "dashed", colour = "grey35") +
+  geom_vline(xintercept = 50, linetype = "dotted", colour = "grey55") +
+  geom_line(linewidth = 0.6) +
+  facet_wrap(~dataset_label, nrow = 1) +
+  scale_y_log10() +
+  scale_x_continuous(breaks = c(1, 25, 50)) +
+  scale_colour_manual(values = c("Eigenvalue gap" = "#1b9e77",
+                                 "PCA drift  max|Δ|" = "#d95f02")) +
+  labs(x = "Principal component", y = "Value (log)", colour = NULL, tag = "B") +
+  theme_pub
+
+fig6 <- pA / pB + plot_layout(heights = c(1, 1.15))
+save_tiff("fig6_mechanism.tiff", fig6, width = 7, height = 6)
+
+# =============================================================================
 # Supplementary: Annoy vs RANN under seed variability
 # =============================================================================
 cat("--- Supp: Annoy vs RANN (seeds) ---\n")

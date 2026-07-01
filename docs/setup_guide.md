@@ -2,7 +2,7 @@
 
 This document is the operational companion to the project [README](../README.md). The README answers *what* and *why*; this guide answers *how*: how to install everything from scratch on a Linux server, how to verify the environment, how to launch experiments, and how to extend the project.
 
-> **Naming convention.** Throughout this document we use absolute paths under `/mnt/storage/acpicornell/scell/scell-repro` where they appear in the repository, but the project is fully self-contained and can be cloned anywhere. Substitute your own clone directory accordingly.
+> **Naming convention.** Throughout this document we use absolute paths under `/path/to/scell-repro` where they appear in the repository, but the project is fully self-contained and can be cloned anywhere. Substitute your own clone directory accordingly.
 
 ---
 
@@ -99,7 +99,7 @@ Follow the official Docker Engine installation guide for your distribution. Afte
 ## 3. Cloning the repository and restoring R packages
 
 ```bash
-git clone git@gitlab.com:iisgm-bioinformatics/scell-repro.git
+git clone git@github.com:iisgm-bioinformatics/scell-repro.git
 cd scell-repro
 
 # Restore the exact R package versions used by the project

@@ -1,5 +1,0 @@
-dataset,organism,chemistry,n_cells,n_genes,n_clusters
-PBMC 5K,Homo sapiens,3' v4,5697,25348,18
-PBMC 10K,Homo sapiens,3' v3,11537,20292,24
-Mouse Brain,Mus musculus,3' v3.1,5354,18220,21
-Heart E18,Mus musculus,3' v3,6877,20169,22

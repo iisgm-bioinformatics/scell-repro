@@ -18,7 +18,8 @@ IMAGE="scell-repro/r-openblas"
 DATASETS=("pbmc5k" "pbmc10k" "mouse_brain" "heart_e18")
 SEEDS=$(seq 1 30)
 THREAD_COUNTS=(2 4)
-LOGFILE="$PROJECT_DIR/results/threading_test.log"
+LOGFILE="$PROJECT_DIR/results/logs/threading_test.log"
+mkdir -p "$PROJECT_DIR/results/logs"
 
 DOCKER_BASE="-v $PROJECT_DIR/data:/workspace/data:ro \
              -v $PROJECT_DIR/src:/workspace/src:ro \

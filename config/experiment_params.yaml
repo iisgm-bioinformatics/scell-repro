@@ -4,7 +4,10 @@
 # =============================================================================
 
 # --- Seeds -------------------------------------------------------------------
-# 30 seeds for statistical power (justified via power analysis)
+# 30 seeds (conventional n~30) per environment. Each seed yields a different
+# clustering; the environmental-invariance test is exact (ARI = 1.000), so the
+# count is replication-for-diversity, not a powered sample. For the descriptive
+# seed floor, 30 characterises the typical spread (not the extreme worst case).
 seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
         11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
         21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
@@ -76,4 +79,4 @@ output:
   base_dir: "results"
   runs_dir: "results/runs"
   figures_dir: "results/figures"
-  logs_dir: "results/session_logs"
+  run_metadata_dir: "results/run_metadata"   # per-run provenance JSON (sessionInfo, BLAS, timings)

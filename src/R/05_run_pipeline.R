@@ -130,8 +130,8 @@ save_run(obj, out_dir, run_id, metadata)
 markers_path <- file.path(out_dir, paste0(run_id, "_markers.csv"))
 readr::write_csv(markers, markers_path)
 
-# Save session log
-log_path <- file.path(config$paths$logs, paste0(run_id, ".json"))
+# Save per-run provenance metadata
+log_path <- file.path(config$paths$run_metadata, paste0(run_id, ".json"))
 save_session_log(metadata, log_path)
 
 message("\n=== Pipeline Complete ===")

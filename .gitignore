@@ -35,6 +35,13 @@ renv/staging/
 *.pdf
 *.svg
 *.eps
+*.docx
+
+# Exception: supplementary figure PNGs bundled with the Bioinformatics
+# submission LaTeX package, committed so collaborators can build the PDFs
+# without the source TIFFs (refresh via `make figures`).
+!docs/paper/submissions/bioinformatics/latex/figures/
+!docs/paper/submissions/bioinformatics/latex/figures/*.png
 
 # Large data / array formats
 *.h5
@@ -63,7 +70,7 @@ results/*.csv
 results/csv/
 
 # Per-run session metadata JSON (derivable from .rds + meta.json in run dirs)
-results/session_logs/
+results/run_metadata/
 
 # Descoped exploratory analyses
 results/coretype_test/
@@ -83,6 +90,15 @@ containers/*.tar
 # OS
 .DS_Store
 Thumbs.db
+
+# LaTeX build artifacts (regenerable via `make` in the latex/ dir;
+# the .tex/.bib/.cls/.bst sources are the canonical inputs)
+docs/paper/submissions/bioinformatics/latex/*.aux
+docs/paper/submissions/bioinformatics/latex/*.bbl
+docs/paper/submissions/bioinformatics/latex/*.blg
+docs/paper/submissions/bioinformatics/latex/*.log
+docs/paper/submissions/bioinformatics/latex/*.out
+docs/paper/submissions/bioinformatics/latex/*.toc
 
 # Temporary
 *.tmp

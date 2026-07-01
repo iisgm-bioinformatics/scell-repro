@@ -23,7 +23,7 @@ load_config <- function(config_dir = here::here("config")) {
     data     = here::here("data"),
     runs     = here::here(params$output$runs_dir),
     figures  = here::here(params$output$figures_dir),
-    logs     = here::here(params$output$logs_dir)
+    run_metadata = here::here(params$output$run_metadata_dir)
   )
 
   config

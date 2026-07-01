@@ -182,6 +182,77 @@ if (length(results) > 0) {
   wt <- wilcox.test(dt_all$ari_rann, dt_all$ari_annoy, paired = TRUE)
   cat(sprintf("\nPaired Wilcoxon (RANN vs Annoy ARI): V=%.0f, p=%.4g\n", wt$statistic, wt$p.value))
 
+  # Equivalence assessment: a non-significant Wilcoxon does not establish
+  # equivalence. Quantify the paired effect size with its 95% CI and test it
+  # against a predefined margin (TOST, two one-sided t-tests).
+  d         <- dt_all$ari_rann - dt_all$ari_annoy
+  EQ_MARGIN <- 0.05   # SESOI on the ARI scale: far below the seed-to-seed
+                      # variability (ARI floor ~0.79), so a back-end shift
+                      # smaller than this is practically irrelevant.
+  ci        <- t.test(d)$conf.int                                   # 95% CI of mean diff
+  p_lower   <- t.test(d, mu = -EQ_MARGIN, alternative = "greater")$p.value
+  p_upper   <- t.test(d, mu =  EQ_MARGIN, alternative = "less")$p.value
+  p_tost    <- max(p_lower, p_upper)                                # equivalent if < 0.05
+  ds_diffs  <- sapply(datasets, function(ds) {
+    sub <- dt_all[dataset == ds]; mean(sub$ari_rann) - mean(sub$ari_annoy)
+  })
+  max_abs_ds_diff <- max(abs(ds_diffs))
+
+  cat(sprintf("Paired effect size (RANN - Annoy ARI): mean=%+.4f  median=%+.4f\n",
+              mean(d), median(d)))
+  cat(sprintf("  95%% CI of mean paired diff: [%+.4f, %+.4f]\n", ci[1], ci[2]))
+  cat(sprintf("  Largest per-dataset |mean diff|: %.4f\n", max_abs_ds_diff))
+  cat(sprintf("  TOST equivalence at margin +/-%.2f ARI: p=%.4g (%s)\n",
+              EQ_MARGIN, p_tost,
+              if (p_tost < 0.05) "equivalent within margin" else "NOT equivalent within margin"))
+
+  fwrite(
+    data.table(
+      comparison      = "ari_rann_vs_ari_annoy",
+      n               = length(d),
+      mean_diff       = mean(d),
+      median_diff     = median(d),
+      ci95_low        = ci[1],
+      ci95_high       = ci[2],
+      max_abs_ds_diff = max_abs_ds_diff,
+      tost_margin     = EQ_MARGIN,
+      tost_p          = p_tost,
+      tost_equivalent = p_tost < 0.05
+    ),
+    csv_path("seeds_equivalence.csv")
+  )
+
+  # Saturation: does the seed-floor estimate stabilise before 30 seeds?
+  # For each seed budget s, pool the seed-vs-reference comparisons available with
+  # seeds 1..s and recompute the pooled floor estimate (exact RANN ARI). If the
+  # running mean/SD plateau well before s=30, 30 seeds suffice to characterise
+  # the typical floor. The running minimum is also tracked: it may keep dropping,
+  # which is the honest caveat that 30 seeds do not bound the extreme worst case.
+  sat <- rbindlist(lapply(2:max(seeds), function(s) {
+    sub <- dt_all[seed <= s]
+    data.table(seeds    = s,
+               n        = nrow(sub),
+               mean_ari = mean(sub$ari_rann),
+               sd_ari   = sd(sub$ari_rann),
+               min_ari  = min(sub$ari_rann))
+  }))
+  tail_sat   <- sat[seeds >= 20]
+  mean_drift <- max(tail_sat$mean_ari) - min(tail_sat$mean_ari)
+  sd_drift   <- max(tail_sat$sd_ari)   - min(tail_sat$sd_ari)
+  min_drift  <- max(tail_sat$min_ari)  - min(tail_sat$min_ari)
+
+  cat("\nSeed-floor saturation (pooled exact-RANN ARI vs seed budget):\n")
+  for (s in c(5, 10, 15, 20, 25, 30)) {
+    r <- sat[seeds == s]
+    if (nrow(r))
+      cat(sprintf("  %2d seeds (n=%3d): mean=%.4f  sd=%.4f  min=%.4f\n",
+                  r$seeds, r$n, r$mean_ari, r$sd_ari, r$min_ari))
+  }
+  cat(sprintf("  Drift over seeds 20-30: mean=%.4f  sd=%.4f  min=%.4f\n",
+              mean_drift, sd_drift, min_drift))
+
+  fwrite(sat, csv_path("seeds_saturation.csv"))
+
   fwrite(dt_all, csv_path("seeds_annoy_vs_rann.csv"))
   fwrite(
     data.table(

@@ -27,6 +27,7 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/umap_repro.R"))
 
 run_dir   <- RUNS_DIR
 datasets  <- DATASETS
@@ -43,7 +44,8 @@ ids_of <- function(obj) as.integer(as.character(Idents(obj)))
 pca_stats <- function(ref, test, ndims = 30) {
   p_ref <- Embeddings(ref,  "pca")[, 1:ndims, drop = FALSE]
   p_tst <- Embeddings(test, "pca")[, 1:ndims, drop = FALSE]
-  sgn <- sign(colSums(p_ref * p_tst)); sgn[sgn == 0] <- 1
+  # Align test PCA signs to the reference run (shared helper, src/R/utils/umap_repro.R)
+  sgn   <- pca_sign_vector(p_tst, ref = p_ref)
   p_aln <- sweep(p_tst, 2, sgn, "*")
   list(
     n_flip  = sum(sgn == -1),

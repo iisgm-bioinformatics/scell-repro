@@ -17,7 +17,8 @@ ENV TZ=Etc/UTC \
     R_HOME=/opt/R/${R_VERSION} \
     R_LIBS_USER=/opt/R/library \
     OPENBLAS_NUM_THREADS=1 \
-    OMP_NUM_THREADS=1
+    OMP_NUM_THREADS=1 \
+    MAKEFLAGS=-j6
 
 ENV PATH=${R_HOME}/bin:${PATH}
 

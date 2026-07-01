@@ -257,6 +257,13 @@ run_analysis "src/R/29_sensitivity_dims.R"  "sensitivity_dims.log"
 log "--- k.param sensitivity ---"
 run_analysis "src/R/40_sensitivity_k.R"  "40_sensitivity_k.log"
 
+# Failure-rate upper bound. Reads N from the committed environmental
+# comparison CSVs (all written above) and turns the zero-discordance
+# observation into a Clopper-Pearson upper confidence bound on the true
+# discordance rate. Must run after every environmental comparison CSV exists.
+log "--- Failure-rate upper bound (zero-discordance Clopper-Pearson) ---"
+run_analysis "src/R/41_failure_rate_bound.R"  "failure_rate_bound.log"
+
 # =============================================================================
 # Phase 4: Post-hoc analyses (Davis–Kahan + dims=1:50 break structure)
 # =============================================================================
@@ -310,6 +317,11 @@ run_analysis "src/R/30_generate_figures.R"  "generate_figures.log"
 # inside 31_generate_tables.R rather than aborting the whole script.
 log "--- Tables ---"
 run_analysis "src/R/31_generate_tables.R"  "31_generate_tables.log"
+
+# Per-dataset supplementary tables (S2-S9): summaries computed from the same
+# per-comparison CSVs plus the Davis-Kahan and Marrow gap outputs. Must run
+# after 34/36 (Davis-Kahan) and 39 (Marrow) so all inputs exist.
+run_analysis "src/R/42_generate_supp_tables.R"  "42_generate_supp_tables.log"
 
 log ""
 log "=== ALL DONE ==="

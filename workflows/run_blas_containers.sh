@@ -13,8 +13,8 @@ cd "$PROJECT_DIR"
 DATASETS=("pbmc10k" "mouse_brain" "pbmc5k" "heart_e18")
 SEEDS=($(seq 1 30))
 RSCRIPT_CMD="Rscript /workspace/src/R/05_run_pipeline.R"
-LOGFILE="results/blas_docker.log"
-mkdir -p results
+LOGFILE="results/logs/blas_docker.log"
+mkdir -p results/logs
 
 # Common Docker run options
 DOCKER_OPTS="-v ${PROJECT_DIR}/data:/workspace/data:ro \

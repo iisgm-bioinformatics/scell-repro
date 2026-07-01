@@ -1,7 +1,0 @@
-dims,comparator,n_pairs,pct_eq_1,median_ari,min_ari
-50,Annoy (approximate),360,0.177777777777778,0.9677939600153,0.691864493749878
-10,RANN (exact),360,1,1,1
-20,RANN (exact),360,1,1,1
-30,RANN (exact),360,1,1,1
-40,RANN (exact),360,1,1,1
-50,RANN (exact),360,0.55,1,0.722568828459337

@@ -31,7 +31,8 @@ DOCKER_OPTS="-v ${PROJECT_DIR}/data:/workspace/data:ro \
              -v ${PROJECT_DIR}/results:/workspace/results \
              -w /workspace"
 
-LOGFILE="results/coretype_runs.log"
+LOGFILE="results/logs/coretype_runs.log"
+mkdir -p results/logs
 
 echo "========================================" | tee -a "$LOGFILE"
 echo "  OpenBLAS CORETYPE Comparison Runs"     | tee -a "$LOGFILE"

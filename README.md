@@ -4,8 +4,6 @@
 
 The same dataset analysed on different machines can produce slightly different cluster labels. We wanted to find out whether this matters for the standard Seurat 5 clustering pipeline (normalise → variable features → PCA → KNN → Louvain), and if so, which exact step is responsible.
 
-> **One-page overview**: `docs/study_summary.md` (10 numbered steps + map to manuscript sections).
-
 ### What we tested
 
 Five **environmental factors**, varied one at a time on the same code, same data:
@@ -282,8 +280,7 @@ scell-repro/
 │       ├── pca_hash.R             # MD5 the 50-PC matrix for the canonical seed=1 subset
 │       └── compare_csvs.sh        # byte-diff results/csv against a peer host
 ├── docs/
-│   ├── setup_guide.md             # operational install + run guide
-│   └── study_summary.md           # one-page step-by-step overview
+│   └── setup_guide.md             # operational install + run guide
 ├── results/                       # all gitignored; regenerable from scripts
 │   ├── runs/                      # one dir per pipeline run (~190 GB)
 │   ├── csv/                       # aggregated CSV outputs from comparison scripts
@@ -321,14 +318,20 @@ Examples:
 #### Setup
 
 ```bash
-git clone git@gitlab.com:iisgm-bioinformatics/scell-repro.git
+git clone git@github.com:iisgm-bioinformatics/scell-repro.git
 cd scell-repro
 
 # Restore R packages
 Rscript src/R/restore-packages.R
 
-# Build Docker images (~30-45 min)
-bash containers/build.sh
+# Pull the pre-built Docker images from GHCR and tag them with the local
+# names the workflows expect (recommended — rebuilding from source needs
+# Bioconductor 3.22, which is now archived):
+for img in r-netlib r-openblas r-mkl; do
+  docker pull ghcr.io/iisgm-bioinformatics/scell-repro-draft/$img:latest
+  docker tag  ghcr.io/iisgm-bioinformatics/scell-repro-draft/$img:latest scell-repro/$img:latest
+done
+# Or build from source (~30-45 min): bash containers/build.sh
 
 # Download datasets from 10x Genomics into data/
 # Expected filenames and MD5s are in config/datasets.yaml
