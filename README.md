@@ -328,8 +328,8 @@ Rscript src/R/restore-packages.R
 # names the workflows expect (recommended — rebuilding from source needs
 # Bioconductor 3.22, which is now archived):
 for img in r-netlib r-openblas r-mkl; do
-  docker pull ghcr.io/iisgm-bioinformatics/scell-repro-draft/$img:latest
-  docker tag  ghcr.io/iisgm-bioinformatics/scell-repro-draft/$img:latest scell-repro/$img:latest
+  docker pull ghcr.io/iisgm-bioinformatics/scell-repro/$img:latest
+  docker tag  ghcr.io/iisgm-bioinformatics/scell-repro/$img:latest scell-repro/$img:latest
 done
 # Or build from source (~30-45 min): bash containers/build.sh
 
