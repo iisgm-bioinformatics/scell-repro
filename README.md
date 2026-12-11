@@ -235,10 +235,11 @@ done
 # or build them (R and every package compiled from source, from renv.lock):
 # bash containers/build.sh
 
-# Optional: images of the scanpy experiment
+# Optional: images of the scanpy experiment (pull and tag, or build)
 for blas in netlib openblas mkl; do
-  docker build -f containers/Dockerfile.py-blas --build-arg BLAS_IMPL=$blas \
-    -t scell-repro/py-$blas .
+  docker pull ghcr.io/iisgm-bioinformatics/scell-repro/py-$blas:latest
+  docker tag  ghcr.io/iisgm-bioinformatics/scell-repro/py-$blas:latest scell-repro/py-$blas:latest
+  # docker build -f containers/Dockerfile.py-blas --build-arg BLAS_IMPL=$blas -t scell-repro/py-$blas .
 done
 
 # Optional: R packages on the host (Host vs Docker factor)

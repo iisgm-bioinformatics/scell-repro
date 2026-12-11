@@ -32,4 +32,11 @@ ENV PATH=/opt/conda/bin:${PATH} \
     NUMBA_CACHE_DIR=/tmp/numba_cache \
     PYTHONHASHSEED=0
 
+# The base image carries labels that describe micromamba-docker; these replace
+# the ones that would attribute this image to that project.
+LABEL org.opencontainers.image.source="https://github.com/iisgm-bioinformatics/scell-repro" \
+      org.opencontainers.image.url="https://github.com/iisgm-bioinformatics/scell-repro" \
+      org.opencontainers.image.title="scell-repro scanpy image" \
+      org.opencontainers.image.description="Python and scanpy with one BLAS library, for the scanpy experiment of scell-repro."
+
 WORKDIR /workspace
