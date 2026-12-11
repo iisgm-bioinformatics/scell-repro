@@ -12,7 +12,7 @@ This document is the operational companion to the project [README](../README.md)
 - Linux x86_64 host with at least:
   - **CPU**: 8+ cores recommended (the experiment grids are embarrassingly parallel)
   - **RAM**: 16 GB minimum, 32 GB+ recommended
-  - **Disk**: ~250 GB free for the full grid (the per-run `.rds` files are large; the runs of the four full-grid datasets take about 220 GB, and those of the two larger datasets about 440 GB more)
+  - **Disk**: the per-run `.rds` files are large: the runs of the six datasets take about 790 GB (those of the four full-grid datasets about 220 GB)
 - A CPU that supports at least SSE4.2; AVX2 and AVX-512 capability are required to reproduce the ISA experiments
 - Docker support (Docker Engine 20+)
 
@@ -189,7 +189,7 @@ Each MD5 should match the table above. If they do not, the dataset version is di
 
 ### Optional: large datasets (68k PBMC and 65k lung)
 
-The BLAS factor is also replicated on two datasets above 50,000 cells. The first is "Fresh 68k PBMCs (Donor A)" (Zheng et al. 2017; 68,579 cells). It is distributed as a 10x MEX archive, not HDF5, and is read from the directory `data/pbmc68k_filtered_mtx/`:
+The five factors are also run on two datasets above 50,000 cells. The first is "Fresh 68k PBMCs (Donor A)" (Zheng et al. 2017; 68,579 cells). It is distributed as a 10x MEX archive, not HDF5, and is read from the directory `data/pbmc68k_filtered_mtx/`:
 
 ```bash
 curl -L -o /tmp/pbmc68k.tar.gz \
@@ -286,7 +286,7 @@ All grids are bash scripts under `workflows/`. Every script:
 The canonical entry point is `workflows/run_all.sh`, which invokes every
 grid in the correct order, skips runs already on disk, and then runs the
 analysis scripts on the completed data. It is the script used to produce
-the results reported in the manuscript and is idempotent — re-running it
+the results reported in the article and is idempotent — re-running it
 after an interruption picks up where it stopped.
 
 ```bash
@@ -444,7 +444,7 @@ The R output for the failed run is in `results/<grid>.log`. Search for the run_i
 
 ## 11. Where to look next
 
-- The project [README](../README.md) explains the scientific question, the central two-layer finding (Annoy vs RANN), the experimental design, and the current status.
+- The project [README](../README.md) gives the summary of findings, the experimental design, the layout of the repository and the commands to reproduce the study.
 - The single source of truth for pipeline parameters is `config/experiment_params.yaml`.
 - The single source of truth for dataset metadata is `config/datasets.yaml`.
 - The pipeline driver is `src/R/05_run_pipeline.R`; reading it top-to-bottom is the fastest way to understand what every run actually does.
