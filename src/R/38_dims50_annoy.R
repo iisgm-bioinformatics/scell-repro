@@ -38,40 +38,23 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir <- RUNS_DIR
 # DATASETS and SEEDS provided by paths.R
 DIMS     <- 50
-K_PARAM  <- 20
-RES      <- 0.8
-ALG      <- 1
 
 run_id_for <- function(ds, suffix, s) {
   sprintf("%s__%s_s%03d_v540", ds, suffix, s)
-}
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
-
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab); d <- choose(n, 2)
-  expected <- b * c / d; max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
 }
 
 # Recluster one (ds, suffix, seed) at dims=1:DIMS with Annoy
 recluster_one <- function(ds, suffix, s) {
   rid <- run_id_for(ds, suffix, s)
-  path <- rds_for(rid)
+  path <- run_rds(rid)
   if (!file.exists(path)) return(NULL)
   obj <- readRDS(path)
-  obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = K_PARAM,
-                       nn.method = "annoy", verbose = FALSE)
-  obj <- FindClusters(obj, resolution = RES, algorithm = ALG,
-                      random.seed = s, verbose = FALSE)
+  obj <- recluster(obj, s, dims = DIMS, nn.method = "annoy")
   v <- as.integer(as.character(obj$seurat_clusters))
   rm(obj); gc(verbose = FALSE)
   v

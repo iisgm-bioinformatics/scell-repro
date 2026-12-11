@@ -27,28 +27,17 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir  <- RUNS_DIR
 datasets  <- DATASETS
 seeds     <- SEEDS
 coretypes <- c("prescott", "nehalem", "haswell", "zen")
 ref_ct    <- "native"  # existing openblas runs (auto-detected SKYLAKEX)
 
-DIMS    <- 30   # Must match config/experiment_params.yaml → pipeline.neighbors.dims
-K_PARAM <- 20
-RES     <- 0.8
-ALG     <- 1
-
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a   <- sum(choose(tab, 2))
-  b   <- sum(choose(rowSums(tab), 2))
-  cc  <- sum(choose(colSums(tab), 2))
-  n   <- sum(tab); d <- choose(n, 2)
-  expected <- b * cc / d; max_val <- (b + cc) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
+RES     <- PIPE_RES
 
 align_and_count_diff <- function(cl1, cl2) {
   tab <- table(cl2, cl1)
@@ -56,14 +45,6 @@ align_and_count_diff <- function(cl1, cl2) {
   names(mapping) <- rownames(tab)
   cl2_aligned <- mapping[cl2]
   sum(cl1 != cl2_aligned)
-}
-
-recluster_exact <- function(obj, seed) {
-  obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = K_PARAM,
-                       nn.method = "rann", verbose = FALSE)
-  obj <- FindClusters(obj, resolution = RES, algorithm = ALG,
-                      random.seed = seed, verbose = FALSE)
-  obj
 }
 
 run_id <- function(ds, ct, seed) {
@@ -75,7 +56,6 @@ run_id <- function(ds, ct, seed) {
   }
 }
 
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("OPENBLAS CORETYPE COMPARISON\n")
@@ -101,8 +81,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref <- run_id(ds, ref_ct, s)
       rid_ct  <- run_id(ds, ct, s)
-      p_ref   <- rds_for(rid_ref)
-      p_ct    <- rds_for(rid_ct)
+      p_ref   <- run_rds(rid_ref)
+      p_ct    <- run_rds(rid_ct)
       if (!file.exists(p_ref) || !file.exists(p_ct)) next
 
       obj_ref <- readRDS(p_ref)
@@ -123,8 +103,8 @@ for (ds in datasets) {
       )
 
       # --- RANN (reclustered) ---
-      obj_ref_x <- recluster_exact(obj_ref, s)
-      obj_ct_x  <- recluster_exact(obj_ct, s)
+      obj_ref_x <- recluster(obj_ref, s)
+      obj_ct_x  <- recluster(obj_ct, s)
       cl_ref_r  <- as.character(obj_ref_x$seurat_clusters)
       cl_ct_r   <- as.character(obj_ct_x$seurat_clusters)
       ari_r     <- adjustedRandIndex(cl_ref_r, cl_ct_r)
@@ -199,7 +179,7 @@ for (ds in datasets) {
   cat("---", toupper(ds), "---\n")
 
   rid_ref <- run_id(ds, ref_ct, 1)
-  p_ref   <- rds_for(rid_ref)
+  p_ref   <- run_rds(rid_ref)
   if (!file.exists(p_ref)) { cat("  (reference not found)\n\n"); next }
   obj_ref <- readRDS(p_ref)
   pca_ref <- Embeddings(obj_ref, "pca")
@@ -207,14 +187,13 @@ for (ds in datasets) {
   for (ct in coretypes) {
     if (ct == ref_ct) next
     rid_ct <- run_id(ds, ct, 1)
-    p_ct   <- rds_for(rid_ct)
+    p_ct   <- run_rds(rid_ct)
     if (!file.exists(p_ct)) next
     obj_ct <- readRDS(p_ct)
     pca_ct <- Embeddings(obj_ct, "pca")
 
     # Sign alignment
-    signs <- sign(colSums(pca_ref * pca_ct))
-    signs[signs == 0] <- 1
+    signs <- pc_signs(pca_ref, pca_ct)
     pca_ct_aligned <- sweep(pca_ct, 2, signs, "*")
     n_flipped <- sum(signs < 0)
 

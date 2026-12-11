@@ -21,7 +21,13 @@
 suppressPackageStartupMessages(library(data.table))
 source(here::here("src/R/paths.R"))
 
-dt <- fread(csv_path("eigenvalue_gap_drift.csv"))
+# Optional argument: one of the larger datasets (table of 34 with that argument).
+# Pairs with different variable features are summarised apart: the factor is
+# then labelled "<factor>, different features".
+LARGE_ARG <- large_dataset_arg()
+dt <- fread(csv_path(sprintf("eigenvalue_gap_drift%s.csv",
+                             if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG))))
+if ("features" %in% names(dt)) dt[features == "different", factor := paste0(factor, ", different features")]
 dt <- dt[!is.na(gap) & gap > 0]
 dt[, range := fcase(
   pc <= 10, "PC1-10",
@@ -34,9 +40,15 @@ dt[, dxg := max_abs_drift_pooled * gap]
 cat("=======================================================================\n")
 cat("DAVIS-KAHAN INVARIANT SUMMARY: drift_i x gap_i\n")
 cat("=======================================================================\n")
-cat("Source: results/eigenvalue_gap_drift.csv (script 34)\n")
+cat(sprintf("Source: results/eigenvalue_gap_drift%s.csv (script 34)\n",
+            if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG)))
+if (is.null(LARGE_ARG)) {
 cat(sprintf("Rows analyzed: %d  (PC 1..49, gap > 0, 4 datasets x 3 factors)\n",
             nrow(dt)))
+} else {
+  cat(sprintf("Rows analyzed: %d  (PC 1..49, gap > 0, %s, %d factor groups)\n",
+              nrow(dt), LARGE_ARG, uniqueN(dt$factor)))
+}
 cat("\n")
 
 cat("--- Pooled across datasets, by factor x PC range ---\n")
@@ -54,7 +66,8 @@ print(dcast(dt[, .(med = median(dxg)), by = .(factor, dataset, range)],
 cat("\n--- Where the cliff is: top 3 (PC, drift x gap) per factor ---\n")
 print(dt[order(-dxg)][, head(.SD, 3), by = factor])
 
-cat("\n--- Headline ---\n")
+if (!is.null(LARGE_ARG)) dt <- dt[!grepl("different features", factor)]
+cat("\n--- Headline", if (!is.null(LARGE_ARG)) "(pairs with the same variable features)", "---\n")
 cat(sprintf("PC 1..40 pooled: median drift x gap = %.2e\n",
             median(dt[range != "PC41-49"]$dxg)))
 cat(sprintf("PC 1..40 pooled: 99th percentile     = %.2e\n",

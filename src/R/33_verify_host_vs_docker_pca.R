@@ -24,19 +24,18 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir  <- RUNS_DIR
 datasets  <- DATASETS
 blas_list <- c("netlib", "openblas")
 seeds     <- SEEDS
 
-DIMS    <- 30
-K_PARAM <- 20
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
 
 run_id_for <- function(ds, env, bl, s) {
   sprintf("%s__%s_%s_t1_s%03d_v540", ds, env, bl, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("HOST vs DOCKER VERIFICATION: KNN IDENTITY + PCA DRIFT BY PC RANGE\n")
@@ -60,7 +59,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_h <- run_id_for(ds, "host",   bl, s)
       rid_d <- run_id_for(ds, "docker", bl, s)
-      p_h <- rds_for(rid_h); p_d <- rds_for(rid_d)
+      p_h <- run_rds(rid_h); p_d <- run_rds(rid_d)
       if (!file.exists(p_h) || !file.exists(p_d)) {
         cat(sprintf("  MISSING: seed %d (%s or %s)\n", s,
                     ifelse(!file.exists(p_h), rid_h, ""),
@@ -127,7 +126,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_h <- run_id_for(ds, "host",   bl, s)
       rid_d <- run_id_for(ds, "docker", bl, s)
-      p_h <- rds_for(rid_h); p_d <- rds_for(rid_d)
+      p_h <- run_rds(rid_h); p_d <- run_rds(rid_d)
       if (!file.exists(p_h) || !file.exists(p_d)) next
 
       obj_h <- readRDS(p_h)
@@ -135,8 +134,7 @@ for (ds in datasets) {
       ea <- Embeddings(obj_h, "pca")
       eb <- Embeddings(obj_d, "pca")
 
-      signs <- sign(colSums(ea * eb))
-      signs[signs == 0] <- 1
+      signs <- pc_signs(ea, eb)
       eb_aligned <- sweep(eb, 2, signs, "*")
       diff_mat <- ea - eb_aligned
 

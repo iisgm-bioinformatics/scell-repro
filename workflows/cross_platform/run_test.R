@@ -95,9 +95,12 @@ cat("Dataset:  ", dataset, "\n")
 cat("Seed:     ", seed, "\n\n")
 
 # --- Verify dataset exists ----------------------------------------------------
+# 10x HDF5 file, or a 10x MEX directory for the datasets flagged `format: "mtx"`
+# in config/datasets.yaml.
 data_file <- file.path("data", paste0(dataset, "_filtered.h5"))
+data_dir  <- file.path("data", paste0(dataset, "_filtered_mtx"))
 
-if (!file.exists(data_file)) {
+if (!file.exists(data_file) && !dir.exists(data_dir)) {
   cat("ERROR: Dataset file not found:", data_file, "\n\n")
   if (dataset == "pbmc10k") {
     cat("Download pbmc10k:\n")
@@ -132,6 +135,12 @@ cmd <- paste(
   "--version", "5.4.0",
   "--env", shQuote(env_label)
 )
+
+# The run is labelled single-thread, so the BLAS must run on one thread. Apple
+# Accelerate does not read the OpenMP variables; it reads VECLIB_MAXIMUM_THREADS.
+# The variables are set here and inherited by the pipeline process.
+Sys.setenv(VECLIB_MAXIMUM_THREADS = "1", OMP_NUM_THREADS = "1",
+           OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
 
 exit_code <- system(cmd)
 

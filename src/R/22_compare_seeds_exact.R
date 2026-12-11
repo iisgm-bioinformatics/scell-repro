@@ -28,27 +28,22 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir <- RUNS_DIR
-datasets <- DATASETS
+# Optional argument: one of the larger datasets. The reclustering of those
+# datasets is done by 56_large_dataset_seed_frob_annoy.R (Part A); with the
+# argument this script only reads that table and applies the tests below to
+# it, writing seeds_{equivalence,saturation,wilcoxon}_<dataset>.csv.
+LARGE_ARG <- large_dataset_arg()
+datasets <- if (is.null(LARGE_ARG)) DATASETS else LARGE_ARG
+SUFFIX   <- if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG)
 seeds    <- SEEDS
 REF_SEED <- 1
 
-DIMS    <- 30   # Must match config/experiment_params.yaml → pipeline.neighbors.dims
-K_PARAM <- 20
-RES     <- 0.8
-ALG     <- 1
-
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a   <- sum(choose(tab, 2))
-  b   <- sum(choose(rowSums(tab), 2))
-  cc  <- sum(choose(colSums(tab), 2))
-  n   <- sum(tab); d <- choose(n, 2)
-  expected <- b * cc / d; max_val <- (b + cc) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
+RES     <- PIPE_RES
 
 align_and_count_diff <- function(cl1, cl2) {
   tab <- table(cl2, cl1)
@@ -61,15 +56,6 @@ align_and_count_diff <- function(cl1, cl2) {
 run_id <- function(ds, seed) {
   sprintf("%s__docker_mkl_t1_s%03d_v540", ds, seed)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
-
-recluster_exact <- function(obj, seed) {
-  obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = K_PARAM,
-                       nn.method = "rann", verbose = FALSE)
-  obj <- FindClusters(obj, resolution = RES, algorithm = ALG,
-                      random.seed = seed, verbose = FALSE)
-  obj
-}
 
 cat("=======================================================================\n")
 cat("SEED VARIATION: ANNOY vs RANN DISENTANGLEMENT\n")
@@ -79,15 +65,15 @@ cat("dims=1:", DIMS, " k=", K_PARAM, " res=", RES, "\n\n", sep = "")
 
 results <- list()
 
-for (ds in datasets) {
+for (ds in (if (is.null(LARGE_ARG)) datasets else character(0))) {
   cat("===", toupper(ds), "===\n\n")
 
   # --- Load and recluster reference ---
   rid_ref <- run_id(ds, REF_SEED)
-  obj_ref <- readRDS(rds_for(rid_ref))
+  obj_ref <- readRDS(run_rds(rid_ref))
   cl_ref_annoy <- as.character(obj_ref$seurat_clusters)
 
-  obj_ref_x <- recluster_exact(obj_ref, REF_SEED)
+  obj_ref_x <- recluster(obj_ref, REF_SEED)
   cl_ref_rann <- as.character(obj_ref_x$seurat_clusters)
   # Save reference KNN graph (nn.idx) for graph-identity check
   knn_ref <- obj_ref_x@graphs$RNA_nn
@@ -101,7 +87,7 @@ for (ds in datasets) {
     if (s == REF_SEED) next
 
     rid_s <- run_id(ds, s)
-    p_s   <- rds_for(rid_s)
+    p_s   <- run_rds(rid_s)
     if (!file.exists(p_s)) next
 
     obj_s <- readRDS(p_s)
@@ -112,7 +98,7 @@ for (ds in datasets) {
     nd_annoy   <- align_and_count_diff(cl_ref_annoy, cl_s_annoy)
 
     # --- RANN layer (reclustered with seed s) ---
-    obj_s_x   <- recluster_exact(obj_s, s)
+    obj_s_x   <- recluster(obj_s, s)
     cl_s_rann <- as.character(obj_s_x$seurat_clusters)
     ari_rann   <- adjustedRandIndex(cl_ref_rann, cl_s_rann)
     nd_rann    <- align_and_count_diff(cl_ref_rann, cl_s_rann)
@@ -151,6 +137,11 @@ for (ds in datasets) {
               knn_identical_count, n_compared))
 }
 
+if (!is.null(LARGE_ARG)) {
+  results <- list(fread(csv_path(large_csv_name("large_dataset_seeds_annoy_vs_rann", LARGE_ARG))))
+  cat("Read", large_csv_name("large_dataset_seeds_annoy_vs_rann", LARGE_ARG), "\n")
+}
+
 # --- Global summary ---
 if (length(results) > 0) {
   dt_all <- rbindlist(results)
@@ -159,7 +150,8 @@ if (length(results) > 0) {
   cat("GLOBAL SUMMARY\n")
   cat("=======================================================================\n\n")
 
-  cat(sprintf("Total comparisons: %d (4 datasets × 29 seeds)\n\n", nrow(dt_all)))
+  cat(sprintf("Total comparisons: %d (%d dataset%s × 29 seeds)\n\n", nrow(dt_all),
+              length(datasets), if (length(datasets) > 1) "s" else ""))
 
   cat(sprintf("Annoy: ARI mean=%.4f  min=%.4f  max=%.4f\n",
               mean(dt_all$ari_annoy), min(dt_all$ari_annoy), max(dt_all$ari_annoy)))
@@ -219,7 +211,7 @@ if (length(results) > 0) {
       tost_p          = p_tost,
       tost_equivalent = p_tost < 0.05
     ),
-    csv_path("seeds_equivalence.csv")
+    csv_path(sprintf("seeds_equivalence%s.csv", SUFFIX))
   )
 
   # Saturation: does the seed-floor estimate stabilise before 30 seeds?
@@ -251,9 +243,9 @@ if (length(results) > 0) {
   cat(sprintf("  Drift over seeds 20-30: mean=%.4f  sd=%.4f  min=%.4f\n",
               mean_drift, sd_drift, min_drift))
 
-  fwrite(sat, csv_path("seeds_saturation.csv"))
+  fwrite(sat, csv_path(sprintf("seeds_saturation%s.csv", SUFFIX)))
 
-  fwrite(dt_all, csv_path("seeds_annoy_vs_rann.csv"))
+  if (is.null(LARGE_ARG)) fwrite(dt_all, csv_path("seeds_annoy_vs_rann.csv"))
   fwrite(
     data.table(
       test       = "wilcoxon_paired",
@@ -262,10 +254,10 @@ if (length(results) > 0) {
       statistic  = unname(wt$statistic),
       p_value    = wt$p.value
     ),
-    csv_path("seeds_wilcoxon.csv")
+    csv_path(sprintf("seeds_wilcoxon%s.csv", SUFFIX))
   )
-  cat("\nResults saved to:", csv_path("seeds_annoy_vs_rann.csv"), "\n")
-  cat("Wilcoxon stats saved to:", csv_path("seeds_wilcoxon.csv"), "\n")
+  if (is.null(LARGE_ARG)) cat("\nResults saved to:", csv_path("seeds_annoy_vs_rann.csv"), "\n")
+  cat("Wilcoxon stats saved to:", csv_path(sprintf("seeds_wilcoxon%s.csv", SUFFIX)), "\n")
 }
 
 cat("\nDone.\n")

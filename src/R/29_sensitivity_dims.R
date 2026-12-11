@@ -29,11 +29,12 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir  <- RUNS_DIR
 datasets  <- DATASETS
 seeds     <- SEEDS
-blas_list <- c("netlib", "openblas", "mkl")
+blas_list <- BLAS_LIBS
 
 # Variance profile uses the MKL run (variance is BLAS-independent up to
 # numerical precision; any of the three BLAS would give the same numbers).
@@ -48,24 +49,9 @@ blas_pairs <- list(
 )
 
 dims_levels <- c(10, 20, 30, 40, 50)
-K_PARAM     <- 20   # Must match config/experiment_params.yaml
-RES         <- 0.8
-ALG         <- 1
 
 run_id_for <- function(ds, bl, s) {
   sprintf("%s__docker_%s_t1_s%03d_v540", ds, bl, s)
-}
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
-
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab); d <- choose(n, 2)
-  expected <- b * c / d; max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
 }
 
 cat("=======================================================================\n")
@@ -82,7 +68,7 @@ var_results <- list()
 for (ds in datasets) {
   # Use reference BLAS, seed 1 — variance profile is near-identical across BLAS
   rid <- run_id_for(ds, var_ref_blas, 1)
-  rds_path <- rds_for(rid)
+  rds_path <- run_rds(rid)
 
   if (!file.exists(rds_path)) {
     cat("  SKIP", ds, "— file not found\n")
@@ -133,8 +119,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref  <- run_id_for(ds, ref_blas, s)
       rid_test <- run_id_for(ds, test_blas, s)
-      rds_ref  <- rds_for(rid_ref)
-      rds_test <- rds_for(rid_test)
+      rds_ref  <- run_rds(rid_ref)
+      rds_test <- run_rds(rid_test)
 
       if (!file.exists(rds_ref) || !file.exists(rds_test)) next
 
@@ -142,15 +128,9 @@ for (ds in datasets) {
       obj_test <- readRDS(rds_test)
 
       for (nd in dims_levels) {
-        obj_r <- FindNeighbors(obj_ref, dims = 1:nd, k.param = K_PARAM,
-                               nn.method = "rann", verbose = FALSE)
-        obj_r <- FindClusters(obj_r, resolution = RES, algorithm = ALG,
-                              random.seed = s, verbose = FALSE)
+        obj_r <- recluster(obj_ref, s, dims = nd)
 
-        obj_t <- FindNeighbors(obj_test, dims = 1:nd, k.param = K_PARAM,
-                               nn.method = "rann", verbose = FALSE)
-        obj_t <- FindClusters(obj_t, resolution = RES, algorithm = ALG,
-                              random.seed = s, verbose = FALSE)
+        obj_t <- recluster(obj_test, s, dims = nd)
 
         cl_ref  <- as.character(obj_r$seurat_clusters)
         cl_test <- as.character(obj_t$seurat_clusters)
@@ -238,8 +218,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref  <- isa_run_id(ds, isa_ref, s)
       rid_test <- isa_run_id(ds, test_isa, s)
-      rds_ref  <- rds_for(rid_ref)
-      rds_test <- rds_for(rid_test)
+      rds_ref  <- run_rds(rid_ref)
+      rds_test <- run_rds(rid_test)
 
       if (!file.exists(rds_ref) || !file.exists(rds_test)) next
 
@@ -247,15 +227,9 @@ for (ds in datasets) {
       obj_test <- readRDS(rds_test)
 
       for (nd in dims_levels) {
-        obj_r <- FindNeighbors(obj_ref, dims = 1:nd, k.param = K_PARAM,
-                               nn.method = "rann", verbose = FALSE)
-        obj_r <- FindClusters(obj_r, resolution = RES, algorithm = ALG,
-                              random.seed = s, verbose = FALSE)
+        obj_r <- recluster(obj_ref, s, dims = nd)
 
-        obj_t <- FindNeighbors(obj_test, dims = 1:nd, k.param = K_PARAM,
-                               nn.method = "rann", verbose = FALSE)
-        obj_t <- FindClusters(obj_t, resolution = RES, algorithm = ALG,
-                              random.seed = s, verbose = FALSE)
+        obj_t <- recluster(obj_test, s, dims = nd)
 
         cl_ref  <- as.character(obj_r$seurat_clusters)
         cl_test <- as.character(obj_t$seurat_clusters)
@@ -337,8 +311,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref  <- ct_run_id(ds, ct_ref, s)
       rid_test <- ct_run_id(ds, test_ct, s)
-      rds_ref  <- rds_for(rid_ref)
-      rds_test <- rds_for(rid_test)
+      rds_ref  <- run_rds(rid_ref)
+      rds_test <- run_rds(rid_test)
 
       if (!file.exists(rds_ref) || !file.exists(rds_test)) next
 
@@ -346,15 +320,9 @@ for (ds in datasets) {
       obj_test <- readRDS(rds_test)
 
       for (nd in dims_levels) {
-        obj_r <- FindNeighbors(obj_ref, dims = 1:nd, k.param = K_PARAM,
-                               nn.method = "rann", verbose = FALSE)
-        obj_r <- FindClusters(obj_r, resolution = RES, algorithm = ALG,
-                              random.seed = s, verbose = FALSE)
+        obj_r <- recluster(obj_ref, s, dims = nd)
 
-        obj_t <- FindNeighbors(obj_test, dims = 1:nd, k.param = K_PARAM,
-                               nn.method = "rann", verbose = FALSE)
-        obj_t <- FindClusters(obj_t, resolution = RES, algorithm = ALG,
-                              random.seed = s, verbose = FALSE)
+        obj_t <- recluster(obj_test, s, dims = nd)
 
         cl_ref  <- as.character(obj_r$seurat_clusters)
         cl_test <- as.character(obj_t$seurat_clusters)

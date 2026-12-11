@@ -17,10 +17,15 @@
 #   bash workflows/cross_host/compare_csvs.sh /tmp/hostB_csv \
 #     > results/cross_host/csv_diff_report.txt
 #
-# Predicted outcome between two Skylake-X-family Linux hosts running the
-# same Docker images: 100 % MATCH on every CSV both hosts produce.
+# Between two Linux hosts running the same Docker images every CSV produced
+# from the same runs on both is expected to MATCH. A table that takes rows
+# from runs made on one host only is reported as DIFFER; its shared rows can
+# then be compared line by line.
 # Asymmetric files (ONLY_local / ONLY_peer) usually reflect cleanup
 # artefacts or phases not yet executed on the peer.
+#
+# Tables that record run times (CPU and wall time of RunPCA) depend on the
+# machine and its load. They are listed as TIMING and are not compared.
 # =============================================================================
 set -euo pipefail
 
@@ -41,10 +46,14 @@ if [ ! -d "$LOCAL_DIR" ]; then
   exit 2
 fi
 
-echo "Local : $LOCAL_DIR"
-echo "Peer  : $PEER_DIR"
+# Directory names only, so that a saved report holds no machine-specific path.
+echo "Local : results/csv of this host"
+echo "Peer  : $(basename "$PEER_DIR")"
 echo ""
 echo "Status     File"
+
+# Tables of run times: not expected to match between machines.
+TIMING_FILES=" threading_effective.csv threading_effective_summary.csv mkl_threading_effective.csv mkl_threading_summary.csv npcs_convergence_timing.csv config_inventory_large.csv mkl_threading_effective_pbmc68k.csv mkl_threading_effective_lung65k.csv "
 
 # Iterate over the union of filenames in both dirs
 {
@@ -54,7 +63,11 @@ echo "Status     File"
   has_local=0; has_peer=0
   [ -f "$LOCAL_DIR/$f" ] && has_local=1
   [ -f "$PEER_DIR/$f"  ] && has_peer=1
-  if [ $has_local -eq 1 ] && [ $has_peer -eq 1 ]; then
+  if [[ "$TIMING_FILES" == *" $f "* ]]; then
+    if [ $has_local -eq 1 ] && [ $has_peer -eq 1 ]; then where="on both hosts"
+    elif [ $has_local -eq 1 ]; then where="this host only"; else where="peer only"; fi
+    echo "TIMING     $f  (run times; not compared; $where)"
+  elif [ $has_local -eq 1 ] && [ $has_peer -eq 1 ]; then
     lh=$(md5sum "$LOCAL_DIR/$f" | awk '{print $1}')
     ph=$(md5sum "$PEER_DIR/$f"  | awk '{print $1}')
     if [ "$lh" = "$ph" ]; then

@@ -42,12 +42,12 @@ The result is **asymmetric**:
 | CPU microarch kernel | PRESCOTT / NEHALEM / HASWELL / ZEN vs native | 960 | 1.0 | 1.0 |
 | BLAS threading | 1, 2, 4 threads | 480 | 1.0 | 1.0 |
 | Host vs Docker | Bare metal vs container | 480 | 1.0 | 1.0 |
-| Cross-platform (macOS) | MacBook Pro (Apple M4 Pro) + Accelerate vs Linux Docker (`pbmc10k`, seed 1, 1 thread) | 3 | 1.0 | 1.0 |
-| Seeds (control) | 1–30, environment constant | 1,740 | 0.81–1.0 | 0.79–1.0 |
+| Other architecture (macOS check) | MacBook Pro (Apple M4 Pro) + Accelerate vs Linux Docker (six datasets, seed 1, 1 thread) | 18 | 0.93–1.0 (identical in 3 of 5 datasets with the same variable features) | 1.0 in those 5 datasets |
+| Seeds (control) | 1–30, environment constant | 1,740 | 0.81–1.0 | 0.77–1.0 |
 
 Both pre-registered expectations hold: (i) Louvain seed is the only stochastic source that survives the deterministic downstream operations, and (ii) BLAS-level numerical drift exists in `RunPCA` but is filtered out by the `dims = 1:30` gate before reaching the clustering graph. Section 2 explains the mechanism. UMAP embeddings are also bit-identical across 1, 2, and 4 threads (12/12 pairs).
 
-A separate eigenvalue-gap diagnostic on Tabula Muris Marrow droplet (Schaum et al. 2018; 14 cell types, two mouse channels, 1,975 / 4,103 cells post-QC; `39_marrow_gap_profile.R`) confirms that the gap structure that protects `dims = 1:30` is preserved on a more biologically complex substrate: PC 11–30 mean gaps on Marrow (0.71 single-channel / 0.69 merged) are *wider* than on every primary dataset (0.23–0.46), so the safe regime is not specific to the four 10x grids.
+A separate eigenvalue-gap diagnostic on Tabula Muris Marrow droplet (Schaum et al. 2018; 14 cell types, two mouse channels, 1,975 / 4,103 cells post-QC; `39_marrow_gap_profile.R`) confirms that the gap structure that protects `dims = 1:30` is preserved on a more biologically complex substrate: PC 11–30 mean gaps on Marrow (0.71 single-channel / 0.69 merged) are *wider* than on every full-grid dataset (0.23–0.46), so the safe regime is not specific to the four 10x grids.
 
 ### The `dims` gate
 
@@ -60,9 +60,9 @@ The sole pipeline parameter that can break this invariance is `dims` in `FindNei
 
 When `dims` is set within the safe regime (1:30 or 1:40 for these datasets), the KNN graph is bit-identical between environments (verified: 360/360 graphs identical across BLAS pairs, 116/116 across seeds, 240/240 across threading, 240/240 across ISA, 480/480 across coretypes, 240/240 across host vs Docker), making all downstream parameters (`resolution`, `k.param`, `prune.SNN`, `algorithm`) irrelevant to environmental reproducibility.
 
-The sensitivity analysis (6,000 reclusterings with exact RANN) confirms this: dims = 1:10 through 1:40 produce ARI = 1.0 in every one of 4,800 comparisons across BLAS, ISA, and CORETYPE (1,200 per dims level). At dims = 1:50 invariance breaks on all three factors — pooled 740/1,200 perfect (61.7%), ARI mean 0.979, minimum 0.720 on mouse_brain (ISA MKL vs MKL-AVX2), worse than Louvain's own seed variability floor of 0.81.
+The sensitivity analysis (5,400 comparisons with exact RANN, 1,080 per dims level) confirms this: dims = 1:10 through 1:40 produce ARI = 1.0 in every one of 4,320 comparisons across BLAS, ISA, and CORETYPE. At dims = 1:50 invariance breaks on all three factors — pooled 620/1,080 perfect (57.4%), ARI mean 0.977, minimum 0.720 on mouse_brain (ISA MKL vs MKL-AVX2), worse than Louvain's own seed variability floor of 0.81.
 
-A separate 1,200-reclustering grid at dims = 1:50 with the default Annoy backend (`38_dims50_annoy.R`) confirms the boundary is real and not a RANN artefact: Annoy is *more* fragile than RANN at the boundary, not less (perfect 365/1,200 = 30.4%, mean ARI 0.954, minimum 0.692). Approximation noise compounds with the eigenvalue-gap perturbation when the unstable PCs 31–50 enter the KNN distance computation.
+A separate grid of 1,080 comparisons at dims = 1:50 with the default Annoy backend (`38_dims50_annoy.R`) confirms the boundary is real and not a RANN artefact: Annoy is *more* fragile than RANN at the boundary, not less (perfect 245/1,080 = 22.7%, mean ARI 0.949, minimum 0.692). Approximation noise compounds with the eigenvalue-gap perturbation when the unstable PCs 31–50 enter the KNN distance computation.
 
 ### Practical implication
 
@@ -97,6 +97,11 @@ The asymmetric outcome — Louvain seed produces variability, environmental fact
 **Why we don't use "fraction of cells in agreement".** That metric is misleading. If 95% of cells happen to be in the largest cluster, two partitions agree 95% of the time even if they have learned nothing. ARI corrects for chance and for cluster-size distribution.
 
 **How to read it here.** "ARI = 1.0 in 360/360 comparisons" means *every* compared pair produces byte-identical clusters — not statistically indistinguishable, identical. ARI = 0.97 means a few cells have moved between adjacent clusters; ARI = 0.72 means a substantial fraction of the partition has reorganised.
+
+> **Note.** The analyses of solver convergence, of the order of the variable features and of the two datasets above 50,000 cells refine the account in sections 2.3–2.5 in two respects. Everything measured below is unchanged.
+>
+> 1. **What is amplified in the trailing components.** The Davis–Kahan relation (drift ≈ perturbation ÷ gap) holds along the whole spectrum, but the perturbation is not the same everywhere. In the leading components it is rounding error. In the last few *computed* components it is the residual that the truncated PCA solver (`irlba`, default `tol = 1e-5`, relative to the largest singular value) leaves when it stops, and small gaps amplify that. The evidence (`44_npcs_convergence.R`, 4 datasets × 3 BLAS × 30 seeds): with `npcs = 80` or `100` the unstable band moves to the end of the longer range and PCs 41–50 agree across BLAS at ~1e-10; with `tol = 1e-10` or a full SVD it disappears; and `dims = 1:50` then gives ARI = 1 in 360/360 cross-BLAS pairs (198/360 with the default `npcs = 50`). So the "cliff at PC 40" is tied to computing exactly 50 components, not to a fixed position in the data. Practical rule: keep `dims` about ten below `npcs`, or raise `npcs`, or tighten the tolerance. Seurat's defaults (`dims = 1:10`) and elbow-range cuts are unaffected.
+> 2. **Where the environment gets in: the ranking of variable features.** `FindVariableFeatures` standardised variances differ between environments at ~1e-12. Usually this only changes the *order* of near-tied genes inside the same 2,000-gene set, and that order is what makes the trailing PCs differ (`50_feature_order.R`): in 1,800 stored environmental pairs the tail drift is ≤ 1.1e-10 in the 600 pairs with the same order and > 1e-6 in 1,198 of the 1,200 pairs with a different order; with the order imposed, three BLAS libraries agree to 1.4e-10 in all 50 PCs and give ARI = 1 at `dims = 1:50` in 1,080/1,080 comparisons, while one library with two orders reproduces the cross-BLAS break (198/360, min ARI 0.72). So the PCA arithmetic itself contributes only rounding-level differences. When a tie crosses the selection cut-off, the *membership* changes instead: on a 68,579-cell PBMC dataset (`47_large_dataset.R`, `48_hvg_selection_across_blas.R`) OpenBLAS selected 6 different variable features out of 2,000 (61 genes tied at the cut-off) and its labels differed from NETLIB/MKL (mean ARI 0.91) until the feature list was fixed (identical in 30/30 seeds). A second large dataset, 65,662 human lung cells (`lung65k`), has no such tie: same features, identical labels in 90/90 BLAS comparisons. Practical rule: store and reuse the ordered list of variable features.
 
 ### 2.3 Davis–Kahan — the mechanism
 
@@ -149,7 +154,7 @@ A **1,200× collapse** from start to end (2,300× on pbmc10k).
 
 **The mechanism.** Only the PCs in `dims = 1:k` reach `FindNeighbors`. The rest are simply ignored.
 
-**With `dims = 1:30`** (Seurat's default):
+**With `dims = 1:30`** (the setting of this pipeline):
 - PCs 31–50 (the unstable tail) never enter the KNN distance computation.
 - The KNN graph is bit-identical across every environment tested (verified: 1,560 / 1,560 graphs identical).
 - The input to `FindClusters` is the same in every environment.
@@ -176,6 +181,8 @@ The opening already names the two grids and the metric. This section gives the c
 | `pbmc10k` | *H. sapiens* | 11,537 | discrete clusters |
 | `mouse_brain` | *M. musculus* | 5,354 | heterogeneous cortical |
 | `heart_e18` | *M. musculus* | 6,877 | developmental trajectory |
+
+These four datasets carry the full grid: 14 configurations × 30 seeds = 420 runs each, 1,680 runs in total. Two larger datasets, `pbmc68k` (68,579 cells; 68,551 after filtering) and `lung65k` (65,662 human lung cells; source in `config/datasets.yaml`), were run in the same 14 configurations (420 runs each). Multi-threaded MKL (2 and 4 threads) was run in addition: 240 runs on the four full-grid datasets and 60 on each larger dataset. These runs are counted separately from the 1,680 runs and the 3,120 comparisons of the full grid. Tabula Muris Marrow is used only for the eigenvalue-gap diagnostic.
 
 ### Factors
 
@@ -246,6 +253,7 @@ scell-repro/
 │   ├── 28_verify_isa_knn_pca.R           # ISA: KNN identity + PCA drift by PC range
 │   ├── 29_sensitivity_dims.R             # dims sensitivity (BLAS + ISA + CORETYPE)
 │   ├── 30_generate_figures.R             # publication TIFF figures (300 DPI)
+│   ├── 31_generate_tables.R              # tables of the manuscript (Markdown + CSV)
 │   ├── 31_umap_blas_diagnostic.R         # UMAP BLAS diagnostic (sign-flip mechanism)
 │   ├── 32_verify_coretype_knn_pca.R      # Coretype: KNN identity + PCA drift by PC range
 │   ├── 33_verify_host_vs_docker_pca.R    # Host vs Docker: KNN identity + PCA drift (all 240 pairs)
@@ -255,10 +263,32 @@ scell-repro/
 │   ├── 37_dims50_break_structure.R       # Structure of dims=1:50 break (mouse_brain)
 │   ├── 38_dims50_annoy.R                 # dims=1:50 break under Annoy (vs RANN)
 │   ├── 39_marrow_gap_profile.R           # Tabula Muris Marrow gap profile (multi-pop, multi-mouse batched)
+│   ├── 40_sensitivity_k.R                # k.param sensitivity of the BLAS comparisons (Annoy + RANN)
+│   ├── 41_failure_rate_bound.R           # Zero-discordance count and reference binomial bound
+│   ├── 42_generate_supp_tables.R         # Supplementary tables (summary CSV, LaTeX and Markdown)
+│   ├── 43_louvain_dissociation.R         # Louvain seed vs PCA seed, varied separately
+│   ├── 44_npcs_convergence.R             # npcs 50/80/100, irlba tolerance, full SVD: where the tail drift comes from; factors mode (SCELL_NPCS_MODE=factors): per-component comparison under the other factors
+│   ├── 45_dims_biology.R                 # Partition and marker genes across dims levels (fixed environment)
+│   ├── 46_config_and_threads.R           # Configuration inventory, run accounting, effective thread counts
+│   ├── 47_large_dataset.R                # BLAS factor on the large datasets (pbmc68k, lung65k)
+│   ├── 48_hvg_selection_across_blas.R    # Variable-feature selection across BLAS; large datasets with fixed features
+│   ├── 49_mkl_threading.R                # Threading factor repeated with multi-threaded MKL; with SCELL_THREAD_MODE=default, OpenBLAS and MKL at the thread count chosen by the library
+│   ├── 50_feature_order.R                # Order of the variable features vs tail PCA drift; PCA with imposed order; matched start vector
+│   ├── 51_dims_annotation.R              # dims levels against the authors' cell-type annotation (lung65k)
+│   ├── 52_hvg_tie_frequency.R            # Frequency of ties at the variable-feature cut-off (full datasets, subsamples)
+│   ├── 53_large_dataset_factors.R        # The five environmental factors on the large datasets
+│   ├── 54_large_dataset_fixed_hvg_factors.R # pbmc68k: ISA, kernel and MKL-threading settings with the features of their reference arm
+│   ├── 55_large_dataset_dims.R           # dims sensitivity on the large datasets
+│   ├── 56_large_dataset_seed_frob_annoy.R # seed floor (Annoy/RANN), Frobenius drift, Annoy at dims 1:50, large datasets
+│   ├── 57_large_dataset_k_louvain.R # k.param sensitivity and Louvain/PCA seed arms, large datasets
+│   ├── 58_large_dataset_markers.R   # marker-gene overlap from the stored marker tables, large datasets
 │   └── utils/
 │       ├── blas_check.R           # detects active BLAS (FlexiBLAS + macOS)
 │       ├── io.R                   # save/load runs, session metadata
-│       └── logging.R              # timing, sessionInfo serialisation
+│       ├── logging.R              # timing, sessionInfo serialisation
+│       ├── metrics.R              # adjusted Rand index, PC sign alignment, per-PC drift
+│       ├── recluster.R            # reclustering of stored runs with the pipeline parameters
+│       └── umap_repro.R           # UMAP after sign alignment of the PCA across BLAS / ISA / coretype
 ├── workflows/
 │   ├── run_all.sh                 # master orchestration (all grids + all analyses)
 │   ├── run_single.sh              # single parametrised run
@@ -267,9 +297,27 @@ scell-repro/
 │   ├── run_isa_comparison.sh      # ISA grid (360 runs)
 │   ├── run_coretype_comparison.sh # CORETYPE grid (480 runs)
 │   ├── run_host_vs_docker.sh      # host runs (240 runs)
-│   ├── cross_platform/            # macOS reproducibility test
+│   ├── run_npcs_convergence.sh    # PCA-only runs under five solver settings (1,800 PCAs)
+│   ├── run_npcs_convergence_factors.sh # the same solver settings under the instruction-set, kernel and threading settings (11,700 PCAs, six datasets)
+│   ├── npcs_convergence/          # run_pca.R (PCA-only runs under the solver settings)
+│   ├── run_large_dataset.sh       # large dataset (pbmc68k or lung65k), 3 BLAS x 30 seeds (90 runs each)
+│   ├── run_large_dataset_fixed_hvg.sh # same datasets, variable features held fixed (60 runs each)
+│   ├── run_large_dataset_fixed_hvg_factors.sh # pbmc68k: ISA, kernel and MKL-threading settings with the features of their reference arm (240 runs, with MKL at the default thread count)
+│   ├── run_large_dataset_pca_experiment.sh # large datasets: PCA-only runs of the solver (450) and feature-order (540) experiments, one container per BLAS and seed
+│   ├── large_dataset/             # run_fixed_hvg.R; h5ad_to_mtx.R (AnnData raw counts -> 10x MEX, lung65k)
+│   ├── run_mkl_threading.sh       # MKL with 2 and 4 threads (240 runs; 60 per larger dataset via SCELL_DATASETS)
+│   ├── run_default_threading.sh   # OpenBLAS and MKL with the thread variables unset (library default; 240 runs; 60 per larger dataset via SCELL_DATASETS)
+│   ├── run_feature_order.sh       # PCA with imposed feature order, 3 BLAS x 3 orders (1,080 PCAs) + matched start vector (1,080 PCAs)
+│   ├── feature_order/             # run_pca.R (PCA with a stored feature order); run_startvec.R (start vector matched to the genes)
+│   ├── run_hvg_ties.sh            # variable-feature selection on subsamples of cells, 3 BLAS (900 selections)
+│   ├── run_scanpy_blas.sh         # supplementary experiment: scanpy under 3 BLAS libraries and 3 numba CPU targets (src/py/, containers/Dockerfile.py-blas; larger datasets through SCELL_DATASETS, compared with `scanpy_blas_compare.py large`)
+│   ├── hvg_ties/                  # run_hvg_subsamples.R
+│   ├── cross_platform/            # macOS check on another architecture
 │   │   ├── HOWTO.md               # step-by-step setup for macOS
 │   │   ├── README.md              # quick-start overview
+│   │   ├── run_macos.sh           # the whole macOS side in one command
+│   │   ├── run_macos_scanpy.sh    # the scanpy experiment on macOS, native (micromamba environments in local/macos/), in one command
+│   │   ├── run_exact_knn.R        # exact neighbour search on the stored macOS runs
 │   │   ├── run_test.R             # cross-platform wrapper (pure R, no bash)
 │   │   ├── run_test.sh            # bash convenience wrapper (macOS)
 │   │   ├── detect_blas.R          # BLAS detection for macOS
@@ -277,15 +325,17 @@ scell-repro/
 │   │   └── compare.R              # compare cross-platform runs vs Linux refs
 │   └── cross_host/                # second-Linux-host bit-identity check
 │       ├── HOWTO.md               # two-host protocol
-│       ├── pca_hash.R             # MD5 the 50-PC matrix for the canonical seed=1 subset
+│       ├── pca_hash.R             # per-run MD5 (`all`: PCA, labels, variable features, UMAP of every stored run; no argument: PCA of 28 seed-1 runs)
+│       ├── compare_run_hashes.sh  # compare the per-run MD5 files of two hosts
 │       └── compare_csvs.sh        # byte-diff results/csv against a peer host
 ├── docs/
 │   └── setup_guide.md             # operational install + run guide
-├── results/                       # all gitignored; regenerable from scripts
-│   ├── runs/                      # one dir per pipeline run (~190 GB)
+├── results/                       # created by the workflows; regenerable from scripts
+│   ├── runs/                      # one dir per pipeline run (791 GB for the six datasets)
 │   ├── csv/                       # aggregated CSV outputs from comparison scripts
 │   ├── logs/                      # per-script execution logs
-│   └── figures/                   # publication TIFFs (regenerated by 30_*)
+│   ├── figures/                   # publication TIFFs (regenerated by 30_*)
+│   └── cross_host/                # written by the cross-host protocol (checksum lists, comparison reports)
 ├── renv.lock                      # R package lockfile (R 4.5.3, Seurat 5.4.0)
 ├── .Rprofile                      # renv bootstrap
 └── .gitignore
@@ -313,7 +363,7 @@ Examples:
 - Linux x86_64 with AVX-512 support (for ISA experiments)
 - R 4.5.3 via [rig](https://github.com/r-lib/rig), FlexiBLAS with NETLIB + OPENBLAS-OPENMP backends
 - Docker 20+
-- ~190 GB storage for the full run set
+- 791 GB of storage for the complete run store (`results/runs`, six datasets)
 
 #### Setup
 
@@ -334,7 +384,7 @@ done
 # Or build from source (~30-45 min): bash containers/build.sh
 
 # Download datasets from 10x Genomics into data/
-# Expected filenames and MD5s are in config/datasets.yaml
+# URLs, expected filenames and MD5s are in config/datasets.yaml (commands in docs/setup_guide.md)
 
 # (Optional) Tabula Muris Marrow droplet data for the multi-population
 # generalisation diagnostic (script 39, Phase 4 of run_all.sh). Source:
@@ -355,7 +405,9 @@ done
 nohup bash workflows/run_all.sh > results/logs/run_all.log 2>&1 &
 ```
 
-This runs all pipeline grids (1,681 runs) and all comparison analyses
+This runs the 1,680 pipeline runs of the full grid, the further runs of
+the launchers it calls (multi-threaded MKL, larger datasets, solver
+settings, feature order, subsamples) and all comparison analyses
 sequentially. Every grid has skip-if-exists logic, so the script is safe
 to resume after interruption.
 
@@ -376,51 +428,63 @@ To verify results on macOS (Apple Accelerate BLAS, Apple Silicon):
 ```bash
 git clone <repo-url> && cd scell-repro
 Rscript workflows/cross_platform/restore_packages.R
-# Download pbmc10k (see HOWTO for instructions)
-Rscript workflows/cross_platform/run_test.R pbmc10k 1
+bash workflows/cross_platform/run_macos.sh          # four full-grid datasets
+bash workflows/cross_platform/run_macos.sh large    # also the two larger ones
 ```
 
 Then copy results back to the Linux host and run `compare.R`.
 See `workflows/cross_platform/HOWTO.md` for detailed step-by-step instructions.
 
-The procedure has been executed once on a MacBook Pro (Apple M4 Pro) running macOS on Apple Silicon (R 4.5.3, `aarch64-apple-darwin20`, Accelerate BLAS, ARM Neon) for `pbmc10k` at seed 1, single-threaded. The resulting Seurat object matches each of the three Linux Docker references (NETLIB, OpenBLAS, MKL) at ARI = 1.000. The PCA drift fingerprint mirrors the BLAS pattern observed inside Docker: `max|Δ| ≈ 2 × 10⁻¹¹` across PCs 1–30, rising to `≈ 6 × 10⁻²` at PC 50. Apple's vecLib-derived Accelerate — a different algorithmic lineage, different instruction set, different hardware — lands inside the same safe regime. Outputs in `results/cross_platform_ari.csv` and `results/compare_cross_platform.log`.
+The procedure has been executed on a MacBook Pro (Apple M4 Pro) running macOS on Apple Silicon (R 4.5.3, `aarch64-apple-darwin20`, Accelerate, one BLAS thread) for the six datasets at seed 1. In the five datasets where Accelerate selects the same 2,000 variable features as the Linux libraries, PCs 1–30 agree with each Linux reference to within 4 × 10⁻¹¹, and with exact neighbour search the graphs and the labels are identical. With the default approximate search (Annoy) the labels are identical in three of those datasets and differ in `mouse_brain` (ARI 0.931) and `lung65k` (ARI 0.935); the difference arises in the approximate search itself, not in the PCA or in Louvain. In `pbmc68k`, Accelerate resolves the tie at the feature cut-off in its own way and the labels differ. This is a check of limited scope (one seed per dataset, one ARM machine), not a replication of the grid. Outputs in `results/cross_platform_ari.csv`, `results/csv/cross_platform_knn.csv` and `results/logs/compare_cross_platform.log`.
 
 ### Cross-host test (second Linux host)
 
 To verify bit-reproducibility across two physical CPUs within the same
-OpenBLAS kernel-dispatch family, the full grid was repeated on a second
-Linux host with the same Docker images. Two layers of checks are
-defined under `workflows/cross_host/`:
+OpenBLAS kernel-dispatch family, the full grid, the multi-threaded MKL
+runs and the BLAS-factor runs of the two larger datasets were repeated
+on a second Linux host with the same Docker images. Two layers of
+checks are defined under `workflows/cross_host/`:
 
 ```bash
-# On each host independently — emit per-run PCA-matrix hashes:
-docker run --rm \
+# On each host independently — per-run MD5 of the 50-PC embedding, the
+# cluster labels, the variable-feature list and the UMAP coordinates of
+# every stored run:
+docker run --rm -e SCELL_CORES=4 \
   -v $(pwd)/results:/workspace/results:ro \
   -v $(pwd)/workflows/cross_host/pca_hash.R:/tmp/pca_hash.R:ro \
   -w /workspace scell-repro/r-openblas \
-  Rscript /tmp/pca_hash.R > results/cross_host/pca_md5_$(hostname -s).txt
+  Rscript /tmp/pca_hash.R all 2>/dev/null > results/cross_host/run_md5_$(hostname -s).txt
 
-# Then on whichever host holds the comparison — diff the two layers:
-scp peer_host:/path/to/results/csv  /tmp/peer_csv
+# Then on whichever host holds the comparison — layer 1, per-run MD5
+# (counts per dataset and per configuration):
+bash workflows/cross_host/compare_run_hashes.sh \
+  results/cross_host/run_md5_<host1>.txt results/cross_host/run_md5_<host2>.txt
+
+# Layer 2, analysis tables:
+scp -r peer_host:/path/to/results/csv  /tmp/peer_csv
 bash workflows/cross_host/compare_csvs.sh /tmp/peer_csv \
-  > results/cross_host/$(date +%Y-%m-%d)_$(hostname -s)_vs_peer_csv_diff.txt
+  > results/cross_host/csv_diff_report_$(date +%Y-%m-%d).txt
 ```
 
-The procedure has been executed once with the primary host (Intel Core
-i9-10980XE, Cascade Lake-X) against a second Linux host (Intel Xeon
-W-2133, Skylake-W); both auto-select the OpenBLAS `SKYLAKEX` kernel.
-Every aggregated CSV produced by the environmental, seed-control and
-dims-sensitivity analyses on both hosts is byte-identical (31 / 31
-shared CSVs match), and the 50-PC embedding matrix is MD5-identical
-on every one of 28 sampled runs (4 datasets × 3 BLAS + 4 coretypes at
-seed 1). See `workflows/cross_host/HOWTO.md` for the protocol.
+The procedure was executed (2026-11-29) with the primary
+host (Intel Core i9-10980XE, Cascade Lake-X) against a second Linux
+host (Intel Xeon W-2133, Skylake-W); both auto-select the OpenBLAS
+`SKYLAKEX` kernel. 2,100 runs were made on both hosts (1,680 of the
+full grid, 240 of multi-threaded MKL and the 90 BLAS-factor runs of
+each larger dataset), and the four checksums are identical in
+2,100/2,100. Another 1,140 runs exist on the first host only (780 other
+runs of the two larger datasets and 360 runs of the six datasets with the
+thread count left to the library). Of the analysis tables, 85 are byte-identical and 6 include runs of the larger datasets that the second host does not hold or holds in part (5 hold a subset of the rows, each identical to the same row on the first host; 1 is a summary in which two rows cover fewer seeds). Run-time tables are not compared. An
+earlier, smaller check (2026-05; MD5 of the PCA of 28 seed-1 runs,
+`pca_hash.R` without argument) gave identical checksums in the 28 runs. See
+`workflows/cross_host/HOWTO.md` for the protocol.
 
 ---
 
 ## 6. Technical notes
 
 ### Seeds in Seurat
-Seurat ignores global `set.seed()`. The functions `RunPCA`, `RunUMAP`, and `FindClusters` manage their own randomness via `seed.use` / `random.seed` parameters that must be passed explicitly.
+Seurat's stochastic steps set their own seed by default (`seed.use = 42` in `RunPCA` and `RunUMAP`, `random.seed = 0` in `FindClusters`), so a preceding call to R's `set.seed()` does not change their result. The seed must therefore be passed explicitly through those arguments.
 
 ### BLAS detection
 `src/R/utils/blas_check.R` parses `sessionInfo()$BLAS` directly. On FlexiBLAS hosts (Linux) this reports `"FlexiBLAS NETLIB"` etc. On macOS it resolves `libRblas.dylib` symlinks to detect Apple Accelerate.
@@ -429,7 +493,7 @@ Seurat ignores global `set.seed()`. The functions `RunPCA`, `RunUMAP`, and `Find
 uwot 0.2.3 (Seurat 5's UMAP backend) produces bit-identical embeddings regardless of the number of threads (1, 2, 4). Seurat 5.x does not pass `n.threads` to uwot; thread count is controlled via `RCPP_PARALLEL_NUM_THREADS`. Tested across all 4 datasets.
 
 ### OpenBLAS CORETYPE
-`OPENBLAS_CORETYPE` forces OpenBLAS to use a specific CPU microarchitecture kernel (hand-written assembler GEMM implementations). This simulates running on different hardware without changing machines. That each coretype produces a genuinely different arithmetic path is confirmed by the non-zero sign-aligned PCA residuals observed between coretype pairs (see Results section of the manuscript).
+`OPENBLAS_CORETYPE` forces OpenBLAS to use a specific CPU microarchitecture kernel (hand-written assembler GEMM implementations). This simulates running on different hardware without changing machines. That each setting takes effect is confirmed by the non-zero sign-aligned PCA residuals between every forced kernel and the auto-selected one; Haswell and Zen give bit-identical embeddings to each other, so the four settings exercise three distinct arithmetic paths.
 
 ### Run isolation
 Each run lives in `results/runs/<run_id>/` with its own RDS + JSON metadata. Multiple workflow scripts can run in parallel without interference.
@@ -466,7 +530,7 @@ The project answers its scoped question (does the environment break the standard
 
 1. **Beyond clustering.** Does the same robustness hold for trajectory inference, data integration, or pseudotime? These pipelines re-project data into shared spaces where the eigenvalue spectrum is reshaped — the gap-collapse profile that protects PCA-then-cluster may not survive `IntegrateData`, `Harmony`, or `FindTransferAnchors`.
 2. **Stochastic preprocessing.** Tools like SCTransform, DoubletFinder, or batch-correction methods introduce their own randomness *upstream* of PCA. Whether the `dims = 1:30` gate still neutralises environmental drift when the input to `RunPCA` is already variable is untested here.
-3. **Biological complexity.** All four primary datasets show well-separated eigenvalues through PC 30. A multi-tissue atlas (Tabula Muris, Human Cell Atlas) or heavily-batched integrated dataset could narrow eigenvalue gaps in the signal-carrying PC range, potentially shifting the safe `dims` boundary below the elbow-plot recommendation. This would create a regime where standard practice selects PCs *inside* the environmentally-unstable zone. **Tested directly** (`src/R/39_marrow_gap_profile.R`): the eigenvalue-gap profile on Tabula Muris Marrow droplet (14 annotated cell types, two mice; single-channel and merged-two-channel configurations, 1,975 / 4,103 cells post-QC) shows mean gaps in PC 11–30 that are *wider* than on every primary dataset (0.71 / 0.69 vs 0.23–0.46), with minimum gaps in that range (0.060 single-channel, 0.120 merged) above the primary-dataset minimum (pbmc5k 0.0087). On the substrate tested, the eigenvalue-gap structure that protects `dims = 1:30` survives multi-population, multi-mouse batched single-sample preprocessing. The merged-vs-single comparison combines a 2.08× cell-count increase with an inter-mouse batch axis and does not separate the two effects, so we do not attribute the quantitative differences between the two Marrow configurations to either factor in isolation. The failure mode hypothesised here remains plausible only for integration workflows (`IntegrateData`, `Harmony`) that re-project data into shared spaces and reshape the spectrum — open question 1, above.
+3. **Biological complexity.** All four full-grid datasets show well-separated eigenvalues through PC 30. A multi-tissue atlas (Tabula Muris, Human Cell Atlas) or heavily-batched integrated dataset could narrow eigenvalue gaps in the signal-carrying PC range, potentially shifting the safe `dims` boundary below the elbow-plot recommendation. This would create a regime where standard practice selects PCs *inside* the environmentally-unstable zone. **Tested directly** (`src/R/39_marrow_gap_profile.R`): the eigenvalue-gap profile on Tabula Muris Marrow droplet (14 annotated cell types, two mice; single-channel and merged-two-channel configurations, 1,975 / 4,103 cells post-QC) shows mean gaps in PC 11–30 that are *wider* than on every full-grid dataset (0.71 / 0.69 vs 0.23–0.46), with minimum gaps in that range (0.060 single-channel, 0.120 merged) above the full-grid minimum (pbmc5k 0.0087). On the substrate tested, the eigenvalue-gap structure that protects `dims = 1:30` survives multi-population, multi-mouse batched single-sample preprocessing. The merged-vs-single comparison combines a 2.08× cell-count increase with an inter-mouse batch axis and does not separate the two effects, so we do not attribute the quantitative differences between the two Marrow configurations to either factor in isolation. The failure mode hypothesised here remains plausible only for integration workflows (`IntegrateData`, `Harmony`) that re-project data into shared spaces and reshape the spectrum — open question 1, above.
 
 ---
 

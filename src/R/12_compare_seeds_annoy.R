@@ -4,6 +4,8 @@
 # =============================================================================
 # For a fixed BLAS (NETLIB Docker), compares all 30 seeds pairwise per dataset.
 # Metrics: cluster count stability, ARI, marker overlap (Jaccard), PCA Frobenius.
+# Writes results/csv/seeds_pairwise_annoy.csv (all C(30,2) x 4 = 1,740 pairs),
+# the seed-control grid plotted in the ARI-by-factor figures.
 # =============================================================================
 
 suppressPackageStartupMessages({
@@ -13,6 +15,7 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
 # --- Config ---
 runs_dir <- RUNS_DIR
@@ -20,20 +23,6 @@ blas     <- "netlib"
 env      <- "docker"
 datasets <- DATASETS
 seeds    <- SEEDS
-
-# --- ARI implementation ---
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab)
-  d <- choose(n, 2)
-  expected <- b * c / d
-  max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
 
 # --- Jaccard for marker gene lists ---
 jaccard <- function(a, b) {
@@ -46,6 +35,8 @@ cat("SEED VARIABILITY ANALYSIS\n")
 cat("Fixed: BLAS=NETLIB, env=docker, threads=1, Seurat 5.4.0\n")
 cat("=======================================================================\n\n")
 
+pairwise_rows <- list()   # every seed pair of every dataset -> seeds_pairwise_annoy.csv
+
 for (ds in datasets) {
   cat("===", toupper(ds), "===\n\n")
 
@@ -57,7 +48,7 @@ for (ds in datasets) {
   for (s in seeds) {
     sp  <- sprintf("%03d", s)
     rid <- paste0(ds, "__", env, "_", blas, "_t1_s", sp, "_v540")
-    rds_path  <- file.path(runs_dir, rid, paste0(rid, ".rds"))
+    rds_path  <- run_rds(rid)
     meta_path <- file.path(runs_dir, rid, paste0(rid, "_meta.json"))
     mark_path <- file.path(runs_dir, rid, paste0(rid, "_markers.csv"))
 
@@ -112,6 +103,14 @@ for (ds in datasets) {
     ari_vals[i] <- adjustedRandIndex(cl1, cl2)
     n_diff_vals[i] <- align_and_count_diff(cl1, cl2)
   }
+
+  pairwise_rows[[ds]] <- data.table(
+    dataset = ds,
+    seed_a  = as.integer(sapply(pairs, `[`, 1)),
+    seed_b  = as.integer(sapply(pairs, `[`, 2)),
+    ari     = ari_vals,
+    n_diff  = n_diff_vals
+  )
 
   cat("  PAIRWISE ARI (", length(pairs), " pairs):\n", sep = "")
   cat("    Mean:   ", round(mean(ari_vals), 6), "\n")
@@ -182,8 +181,7 @@ for (ds in datasets) {
     other_pca <- Embeddings(objects[[sp]], "pca")
 
     # Per-component sign alignment (cheapest fix that handles flips)
-    signs <- sign(colSums(ref_pca * other_pca))
-    signs[signs == 0] <- 1
+    signs <- pc_signs(ref_pca, other_pca)
     other_aligned <- sweep(other_pca, 2, signs, "*")
 
     frob_raw     <- c(frob_raw,     sqrt(sum((ref_pca - other_pca)^2)))
@@ -204,6 +202,13 @@ for (ds in datasets) {
   rm(objects, markers_all, marker_genes)
   gc(verbose = FALSE)
 }
+
+pairwise_all <- rbindlist(pairwise_rows)
+fwrite(pairwise_all, csv_path("seeds_pairwise_annoy.csv"))
+cat(sprintf("Full seed-control grid: %d pairs, ARI min=%.4f mean=%.4f, exact (ARI=1)=%d\n",
+            nrow(pairwise_all), min(pairwise_all$ari), mean(pairwise_all$ari),
+            sum(pairwise_all$ari == 1)))
+cat("Saved:", csv_path("seeds_pairwise_annoy.csv"), "\n")
 
 cat("=======================================================================\n")
 cat("Done.\n")

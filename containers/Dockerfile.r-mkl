@@ -175,6 +175,8 @@ RUN dnf -y install epel-release dnf-plugins-core && \
     hdf5 \
     intel-oneapi-runtime-mkl \
     && dnf clean all
+# The package is not pinned; the image used in the study holds
+# intel-oneapi-runtime-mkl 2025.3.1 (check with: rpm -q intel-oneapi-runtime-mkl).
 
 # Set up locale
 RUN localedef -i en_US -f UTF-8 en_US.UTF-8

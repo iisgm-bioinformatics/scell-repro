@@ -14,6 +14,7 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
 # ---- 1. Load all metadata ----
 runs_dir <- RUNS_DIR
@@ -57,8 +58,11 @@ dt <- rbindlist(lapply(meta_files, read_meta))
 # - _t1_ excludes the threading test (t2/t4)
 # - env == "docker" keeps this a pure Docker BLAS comparison; host runs are
 #   analyzed separately in 19_compare_host_vs_docker.R.
+# - dataset %in% DATASETS keeps the supplementary large dataset (analysed by
+#   47_large_dataset.R) out of the main four-dataset grid.
 dt <- dt[grepl("_t1_", run_id) & env == "docker" &
-         toupper(blas) %in% c("NETLIB", "OPENBLAS", "MKL")]
+         toupper(blas) %in% c("NETLIB", "OPENBLAS", "MKL") &
+         dataset %in% DATASETS]
 
 cat("\nLoaded", nrow(dt), "runs (single-threaded only)\n")
 cat("BLAS implementations:", paste(unique(dt$blas), collapse = ", "), "\n")
@@ -139,26 +143,6 @@ cat("CELL-LEVEL CLUSTER ASSIGNMENT AGREEMENT\n")
 cat("(Adjusted Rand Index between BLAS pairs, same dataset+seed)\n")
 cat("=" , rep("=", 70), "\n", sep = "")
 
-# Load mclust for ARI if available, otherwise use a simple implementation
-ari_available <- requireNamespace("mclust", quietly = TRUE)
-if (!ari_available) {
-  # Simple ARI implementation
-  adjustedRandIndex <- function(x, y) {
-    tab <- table(x, y)
-    a <- sum(choose(tab, 2))
-    b <- sum(choose(rowSums(tab), 2))
-    c <- sum(choose(colSums(tab), 2))
-    n <- sum(tab)
-    d <- choose(n, 2)
-    expected <- b * c / d
-    max_val <- (b + c) / 2
-    if (max_val == expected) return(1)
-    (a - expected) / (max_val - expected)
-  }
-} else {
-  adjustedRandIndex <- mclust::adjustedRandIndex
-}
-
 # For each dataset, pick 5 representative seeds and compare cluster assignments
 blas_list <- sort(unique(dt$blas))
 blas_pairs <- combn(blas_list, 2, simplify = FALSE)
@@ -178,8 +162,8 @@ for (ds in unique(dt$dataset)) {
 
       if (is.na(rid1) || is.na(rid2)) next
 
-      rds1 <- file.path(runs_dir, rid1, paste0(rid1, ".rds"))
-      rds2 <- file.path(runs_dir, rid2, paste0(rid2, ".rds"))
+      rds1 <- run_rds(rid1)
+      rds2 <- run_rds(rid2)
 
       if (!file.exists(rds1) || !file.exists(rds2)) next
 

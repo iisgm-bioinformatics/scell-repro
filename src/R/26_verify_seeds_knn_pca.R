@@ -25,20 +25,30 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir <- RUNS_DIR
-datasets <- DATASETS
+# Optional argument: one of the larger datasets (outputs with suffix _<dataset>).
+LARGE_ARG <- large_dataset_arg()
+datasets <- if (is.null(LARGE_ARG)) DATASETS else LARGE_ARG
+SUFFIX   <- if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG)
 seeds    <- 2:30        # compared against reference seed 1; full grid via SEEDS
 blas     <- "netlib"
 env      <- "docker"
 
-DIMS    <- 30
-K_PARAM <- 20
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
+
+# Form in which two neighbour graphs are compared. A dense matrix for the
+# full-grid datasets; for a larger dataset the dense form of a cells x cells
+# graph does not fit in memory (about 35 GB), so the sparse representation
+# (dimensions, row indices, column pointers, values) is compared instead.
+graph_key <- function(g) {
+  if (is.null(LARGE_ARG)) as.matrix(g) else list(dim(g), g@i, g@p, g@x)
+}
 
 run_id_for <- function(ds, s) {
   sprintf("%s__%s_%s_t1_s%03d_v540", ds, env, blas, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("SEED VERIFICATION: KNN IDENTITY + PCA DRIFT BY PC RANGE\n")
@@ -57,7 +67,7 @@ for (ds in datasets) {
   cat("---", toupper(ds), "---\n")
 
   rid_ref <- run_id_for(ds, 1)
-  p_ref   <- rds_for(rid_ref)
+  p_ref   <- run_rds(rid_ref)
   if (!file.exists(p_ref)) {
     cat("  MISSING reference:", rid_ref, "\n")
     next
@@ -65,20 +75,20 @@ for (ds in datasets) {
   obj_ref <- readRDS(p_ref)
   obj_ref <- FindNeighbors(obj_ref, dims = 1:DIMS, k.param = K_PARAM,
                            nn.method = "rann", verbose = FALSE)
-  knn_ref <- as.matrix(obj_ref@graphs$RNA_nn)
+  knn_ref <- graph_key(obj_ref@graphs$RNA_nn)
 
   n_identical <- 0
   n_compared  <- 0
 
   for (s in seeds) {
     rid <- run_id_for(ds, s)
-    p   <- rds_for(rid)
+    p   <- run_rds(rid)
     if (!file.exists(p)) next
 
     obj <- readRDS(p)
     obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = K_PARAM,
                          nn.method = "rann", verbose = FALSE)
-    knn <- as.matrix(obj@graphs$RNA_nn)
+    knn <- graph_key(obj@graphs$RNA_nn)
     is_id <- identical(knn_ref, knn)
     if (is_id) n_identical <- n_identical + 1
     n_compared <- n_compared + 1
@@ -107,8 +117,8 @@ for (ds in datasets) {
 cat(sprintf("\n  TOTAL: %d / %d KNN graphs identical across all datasets\n\n",
             sum(knn_dt$knn_identical), nrow(knn_dt)))
 
-fwrite(knn_dt, csv_path("seeds_knn_identity.csv"))
-cat("Saved: results/seeds_knn_identity.csv\n\n")
+fwrite(knn_dt, csv_path(sprintf("seeds_knn_identity%s.csv", SUFFIX)))
+cat(sprintf("Saved: results/seeds_knn_identity%s.csv\n\n", SUFFIX))
 
 # =========================================================================
 # Part 2: PCA drift decomposed by PC range (each seed vs seed 1)
@@ -121,7 +131,7 @@ for (ds in datasets) {
   cat("---", toupper(ds), "---\n")
 
   rid_ref <- run_id_for(ds, 1)
-  p_ref   <- rds_for(rid_ref)
+  p_ref   <- run_rds(rid_ref)
   if (!file.exists(p_ref)) {
     cat("  MISSING reference:", rid_ref, "\n")
     next
@@ -131,15 +141,14 @@ for (ds in datasets) {
 
   for (s in seeds) {
     rid <- run_id_for(ds, s)
-    p   <- rds_for(rid)
+    p   <- run_rds(rid)
     if (!file.exists(p)) next
 
     obj <- readRDS(p)
     eb <- Embeddings(obj, "pca")
 
     # Sign alignment per component
-    signs <- sign(colSums(ea * eb))
-    signs[signs == 0] <- 1
+    signs <- pc_signs(ea, eb)
     eb_aligned <- sweep(eb, 2, signs, "*")
 
     diff_mat <- ea - eb_aligned
@@ -214,7 +223,7 @@ cat(sprintf("Drift ratio (PC31-50 / PC1-30): median=%.0f  min=%.0f  max=%.0f\n",
             min(ratio_wide$ratio, na.rm = TRUE),
             max(ratio_wide$ratio, na.rm = TRUE)))
 
-fwrite(drift_dt, csv_path("seeds_pca_drift_by_range.csv"))
-cat("\nSaved: results/seeds_pca_drift_by_range.csv\n")
+fwrite(drift_dt, csv_path(sprintf("seeds_pca_drift_by_range%s.csv", SUFFIX)))
+cat(sprintf("\nSaved: results/seeds_pca_drift_by_range%s.csv\n", SUFFIX))
 
 cat("\nDone.\n")

@@ -31,7 +31,7 @@ source(here::here("src/R/utils/umap_repro.R"))
 
 run_dir   <- RUNS_DIR
 datasets  <- DATASETS
-blas_list <- c("netlib", "openblas", "mkl")
+blas_list <- BLAS_LIBS
 seed_id   <- 1
 
 load_run <- function(ds, bl) {

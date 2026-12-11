@@ -1,0 +1,35 @@
+# =============================================================================
+# Dockerfile.py-blas — Python + scanpy linked to one BLAS implementation
+# =============================================================================
+# Three images are built from this recipe, identical except for the BLAS/LAPACK
+# library that numpy, scipy and scikit-learn call (conda-forge selects it through
+# the build string of libblas): netlib, openblas or mkl.
+#
+# Build from project root:
+#   docker build -f containers/Dockerfile.py-blas --build-arg BLAS_IMPL=openblas \
+#     -t scell-repro/py-openblas .
+# =============================================================================
+FROM mambaorg/micromamba:2.3.0
+
+ARG BLAS_IMPL=openblas
+ARG SCANPY_VERSION=1.13.0
+
+# One solve, so that every package is chosen against the requested BLAS.
+RUN micromamba install -y -n base -c conda-forge \
+      "python=3.13" \
+      "scanpy=${SCANPY_VERSION}" \
+      "libblas=*=*${BLAS_IMPL}" \
+      "liblapack=*=*${BLAS_IMPL}" \
+      python-igraph leidenalg h5py pyyaml threadpoolctl && \
+    micromamba clean -a -y && \
+    micromamba list -n base > /tmp/conda_list.txt
+
+ENV PATH=/opt/conda/bin:${PATH} \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    NUMBA_NUM_THREADS=1 \
+    NUMBA_CACHE_DIR=/tmp/numba_cache \
+    PYTHONHASHSEED=0
+
+WORKDIR /workspace

@@ -6,22 +6,27 @@
 # (different GEMM implementations, different vectorisation strategies)
 # regardless of the actual CPU. This simulates running on different hardware.
 #
-# Coretypes:
+# Coretypes forced here:
 #   PRESCOTT   — Pentium 4 / old Xeon (SSE2 only, no FMA)
 #   NEHALEM    — Intel ~2008 (SSE4.2)
 #   HASWELL    — Intel ~2013 (AVX2 + FMA3)
-#   SKYLAKEX   — Intel ~2017 (AVX-512, native on this machine)
 #   ZEN        — AMD Ryzen/EPYC (AVX2 + FMA3, AMD implementation)
+# The reference is the auto-selected kernel of the BLAS grid (SKYLAKEX,
+# AVX-512, on the machines of the study), which is not run again here.
 # =============================================================================
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 
-DATASETS=("pbmc5k" "pbmc10k" "mouse_brain" "heart_e18")
-SEEDS=($(seq 1 30))
+# The datasets, seeds, kernels and log name can be restricted through the environment
+# (SCELL_DATASETS, SCELL_SEEDS, SCELL_CORETYPES, SCELL_LOG_TAG), e.g. to run the two larger
+# datasets or to split the work over several concurrent launchers. Without
+# them the launcher runs the four full-grid datasets and seeds 1 to 30.
+DATASETS=(${SCELL_DATASETS:-pbmc5k pbmc10k mouse_brain heart_e18})
+SEEDS=(${SCELL_SEEDS:-$(seq 1 30)})
 # SKYLAKEX excluded: existing openblas runs already use the native SKYLAKEX kernel
-CORETYPES=("PRESCOTT" "NEHALEM" "HASWELL" "ZEN")
+CORETYPES=(${SCELL_CORETYPES:-PRESCOTT NEHALEM HASWELL ZEN})
 IMAGE="scell-repro/r-openblas"
 RSCRIPT_CMD="Rscript /workspace/src/R/05_run_pipeline.R"
 
@@ -31,7 +36,7 @@ DOCKER_OPTS="-v ${PROJECT_DIR}/data:/workspace/data:ro \
              -v ${PROJECT_DIR}/results:/workspace/results \
              -w /workspace"
 
-LOGFILE="results/logs/coretype_runs.log"
+LOGFILE="results/logs/coretype_runs${SCELL_LOG_TAG:+_$SCELL_LOG_TAG}.log"
 mkdir -p results/logs
 
 echo "========================================" | tee -a "$LOGFILE"

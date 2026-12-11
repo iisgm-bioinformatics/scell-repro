@@ -12,7 +12,7 @@ This document is the operational companion to the project [README](../README.md)
 - Linux x86_64 host with at least:
   - **CPU**: 8+ cores recommended (the experiment grids are embarrassingly parallel)
   - **RAM**: 16 GB minimum, 32 GB+ recommended
-  - **Disk**: ~100 GB free (the per-run `.rds` files are large; the full results directory currently holds ~71 GB)
+  - **Disk**: ~250 GB free for the full grid (the per-run `.rds` files are large; the runs of the four full-grid datasets take about 220 GB, and those of the two larger datasets about 440 GB more)
 - A CPU that supports at least SSE4.2; AVX2 and AVX-512 capability are required to reproduce the ISA experiments
 - Docker support (Docker Engine 20+)
 
@@ -92,7 +92,7 @@ These two strings are exactly what `src/R/utils/blas_check.R` parses to identify
 Follow the official Docker Engine installation guide for your distribution. After installation:
 
 - Make sure your user is in the `docker` group (or use `sudo` for every Docker command).
-- If you are short on space in `/var/lib/docker`, configure Docker's `data-root` to a larger volume. On the reference machine the daemon is configured with `data-root: /mnt/storage/docker` via `/etc/docker/daemon.json`.
+- If you are short on space in `/var/lib/docker`, configure Docker's `data-root` to a larger volume. On the reference machine this is set in `/etc/docker/daemon.json`.
 
 ---
 
@@ -161,20 +161,22 @@ docker images | grep scell-repro
 
 ## 5. Downloading the datasets
 
-The four datasets must be downloaded **manually** from 10x Genomics (a free account is required for some of them) and placed in `data/` with specific filenames. The pipeline reads each dataset as `data/<output_prefix>_filtered.h5`.
+The four full-grid datasets are public files of 10x Genomics and can be downloaded without an account. The pipeline reads each one as `data/<output_prefix>_filtered.h5`. URLs and MD5 checksums are also in `config/datasets.yaml`.
 
-| Dataset ID | Source on 10xgenomics.com | Expected filename | MD5 |
+| Dataset ID | 10x Genomics dataset | Expected filename | MD5 |
 |---|---|---|---|
 | `pbmc10k` | "10k PBMCs from a Healthy Donor (v3 chemistry)" | `pbmc10k_filtered.h5` | `563fb0c8cae8a4410a26ac62bd2a3c1f` |
-| `pbmc5k` | "5k Human PBMCs (Donor 1) with Automated Cell Annotation" | `pbmc5k_filtered.h5` | `9945e1b94d62375d4b845ac8cc2bbae9` |
+| `pbmc5k` | "5k Human PBMCs (Donor 1)" | `pbmc5k_filtered.h5` | `9945e1b94d62375d4b845ac8cc2bbae9` |
 | `mouse_brain` | "5k Mouse E18 Combined Cortex, Hippocampus and Subventricular Zone Cells" | `mouse_brain_filtered.h5` | `04a0c4a7cf54fdb0fab0f2271af04603` |
 | `heart_e18` | "10k Heart Cells from an E18 mouse (v3 chemistry)" | `heart_e18_filtered.h5` | `e878037dc364d0f1c1aa3845e8a5f7c2` |
 
-For each dataset on the 10x site, download the **Filtered feature / cell matrix HDF5** file and rename it to the expected filename. If you prefer to keep the original 10x filename, create a symlink:
-
 ```bash
-cd data
-ln -s 10k_PBMC_3p_nextgem_Chromium_Controller_filtered_feature_bc_matrix.h5 pbmc10k_filtered.h5
+mkdir -p data
+B=https://cf.10xgenomics.com/samples/cell-exp
+curl -L -o data/pbmc10k_filtered.h5     $B/3.0.0/pbmc_10k_v3/pbmc_10k_v3_filtered_feature_bc_matrix.h5
+curl -L -o data/pbmc5k_filtered.h5      $B/9.0.0/5k_Human_Donor1_PBMC_3p_gem-x_5k_Human_Donor1_PBMC_3p_gem-x/5k_Human_Donor1_PBMC_3p_gem-x_5k_Human_Donor1_PBMC_3p_gem-x_count_sample_filtered_feature_bc_matrix.h5
+curl -L -o data/mouse_brain_filtered.h5 $B/6.0.0/SC3_v3_NextGem_DI_Neurons_5K_SC3_v3_NextGem_DI_Neurons_5K/SC3_v3_NextGem_DI_Neurons_5K_SC3_v3_NextGem_DI_Neurons_5K_count_sample_feature_bc_matrix.h5
+curl -L -o data/heart_e18_filtered.h5   $B/3.0.0/heart_10k_v3/heart_10k_v3_filtered_feature_bc_matrix.h5
 ```
 
 Verify the MD5s after downloading:
@@ -184,6 +186,35 @@ md5sum data/*.h5
 ```
 
 Each MD5 should match the table above. If they do not, the dataset version is different and downstream comparisons against the reference results may not be exactly reproducible.
+
+### Optional: large datasets (68k PBMC and 65k lung)
+
+The BLAS factor is also replicated on two datasets above 50,000 cells. The first is "Fresh 68k PBMCs (Donor A)" (Zheng et al. 2017; 68,579 cells). It is distributed as a 10x MEX archive, not HDF5, and is read from the directory `data/pbmc68k_filtered_mtx/`:
+
+```bash
+curl -L -o /tmp/pbmc68k.tar.gz \
+  https://cf.10xgenomics.com/samples/cell-exp/1.1.0/fresh_68k_pbmc_donor_a/fresh_68k_pbmc_donor_a_filtered_gene_bc_matrices.tar.gz
+md5sum /tmp/pbmc68k.tar.gz        # 0c8c546cbadc8ea8eb45be6cfe040852
+mkdir -p data/pbmc68k_filtered_mtx
+tar xzf /tmp/pbmc68k.tar.gz -C data/pbmc68k_filtered_mtx --strip-components=2
+```
+
+The second is the droplet (10x) part of the human lung cell atlas (Travaglini et al. 2020; 65,662 cells of lung and matched blood from three donors). It is distributed as an AnnData file (Zenodo record 7904640). Its raw counts are written to a 10x MEX directory, `data/lung65k_filtered_mtx/`, with a helper that runs inside any of the containers and filters nothing:
+
+```bash
+mkdir -p data/lung65k_download data/lung65k_filtered_mtx
+curl -L -o data/lung65k_download/local.h5ad \
+  https://zenodo.org/api/records/7904640/files/local.h5ad/content
+md5sum data/lung65k_download/local.h5ad   # 1c459fce6fd4aa1a9fa4a87e1ccfab70
+docker run --rm -v "$PWD/data:/workspace/data" -v "$PWD/workflows:/workspace/workflows:ro" \
+  -w /workspace scell-repro/r-openblas \
+  Rscript workflows/large_dataset/h5ad_to_mtx.R \
+        data/lung65k_download/local.h5ad data/lung65k_filtered_mtx
+```
+
+The conversion also writes `annotation.tsv` (the authors' cell-type labels per barcode), which `src/R/51_dims_annotation.R` compares with the clusters at five `dims` levels.
+
+`workflows/run_all.sh` skips either replication if its directory is absent. With a directory present, `workflows/run_large_dataset.sh <dataset>` (`pbmc68k` by default, or `lung65k`) launches 90 runs (3 BLAS × 30 seeds, about 10 minutes each), `src/R/47_large_dataset.R <dataset>` analyses them, and `workflows/run_large_dataset_fixed_hvg.sh <dataset>` repeats PCA and clustering with the variable-feature list of the NETLIB run imposed.
 
 ---
 
@@ -338,7 +369,7 @@ Outputs land in `results/`:
      complexity: "low|medium|high"
      purpose: "..."
      chemistry: "..."
-     url: "manual_download"
+     url: "https://..."
      md5: "..."
      output_prefix: "my_dataset"
    ```

@@ -10,7 +10,8 @@
 # Apples-to-apples with results/csv/sensitivity_dims_pca_variance.csv:
 #   * Reuses run_preprocess() from 01_preprocess.R bit-for-bit.
 #   * Same params loaded from config/experiment_params.yaml.
-#   * Same Docker MKL backend, threads=1, MKL_THREADING_LAYER=SEQUENTIAL.
+#   * Single thread (threads=1, MKL_THREADING_LAYER=SEQUENTIAL), in the
+#     container chosen by workflows/run_all.sh (OpenBLAS).
 #   * Same seed=1 used by 29_sensitivity_dims.R for the variance reference.
 #
 # Two configurations isolate the batch component:
@@ -19,23 +20,20 @@
 #   * marrow_p72_p73   : both channels merged via Read10X with prefixed
 #                        barcodes — adds inter-mouse batch variance.
 #
-# Run inside the Docker MKL container that produced the reference variance:
-#   docker run --rm \
-#     -v $(pwd)/data:/workspace/data:ro \
-#     -v $(pwd)/src:/workspace/src:ro \
-#     -v $(pwd)/config:/workspace/config:ro \
-#     -v $(pwd)/results:/workspace/results \
-#     -w /workspace \
-#     -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
-#     -e MKL_THREADING_LAYER=SEQUENTIAL \
-#     scell-repro/r-mkl \
-#     Rscript src/R/39_marrow_gap_profile.R \
-#     > results/logs/39_marrow_gap_profile.log 2>&1
+# The merged configuration has genes tied at the variable-feature cut-off, so
+# its selected feature set, and with it the spectrum in the third significant
+# figure, depends on the BLAS library; the single-channel one does not. To
+# document this the script has a second mode:
+#   Rscript src/R/39_marrow_gap_profile.R --hvg-only <netlib|openblas|mkl>
+# which stops after FindVariableFeatures and stores the ranking of both
+# configurations in results/marrow_hvg/. run_all.sh calls it once per BLAS
+# container; 48_hvg_selection_across_blas.R compares the three.
 #
 # Outputs:
 #   results/csv/marrow_pca_variance.csv     per-PC sdev for both configs
 #   results/csv/marrow_eigenvalue_gap.csv   gap summary by range, Marrow vs main 4
 #   results/logs/39_marrow_gap_profile.log  captured stdout
+#   results/marrow_hvg/<config>__<blas>.rds (mode --hvg-only)
 # =============================================================================
 
 suppressPackageStartupMessages({
@@ -53,6 +51,10 @@ config <- load_config()
 params <- config$params$pipeline
 
 SEED      <- 1
+cli       <- commandArgs(trailingOnly = TRUE)
+HVG_ONLY  <- length(cli) == 2 && cli[1] == "--hvg-only"
+HVG_LIB   <- if (HVG_ONLY) tolower(cli[2]) else NA_character_
+HVG_DIR   <- file.path(RESULTS_DIR, "marrow_hvg")
 DATA_DIR  <- here::here("data/tabula_muris_marrow")
 P72_DIR   <- file.path(DATA_DIR, "Marrow-10X_P7_2")
 P73_DIR   <- file.path(DATA_DIR, "Marrow-10X_P7_3")
@@ -75,6 +77,17 @@ run_pipeline_up_to_pca <- function(counts, project_name, seed, params) {
 
   result <- run_preprocess(obj, params, timings = list())
   obj <- result$obj
+
+  if (HVG_ONLY) {
+    dir.create(HVG_DIR, recursive = TRUE, showWarnings = FALSE)
+    hvf <- HVFInfo(obj)
+    out <- file.path(HVG_DIR, sprintf("%s__%s.rds", project_name, HVG_LIB))
+    saveRDS(list(dataset = project_name, blas = HVG_LIB, n_cells = ncol(obj),
+                 hvg = VariableFeatures(obj),
+                 std_var = setNames(hvf$variance.standardized, rownames(hvf))), out)
+    cat(sprintf("  Saved variable-feature ranking: %s\n", basename(out)))
+    return(invisible(NULL))
+  }
 
   obj <- Seurat::RunPCA(
     obj,
@@ -128,6 +141,11 @@ counts_b <- Read10X(data.dir = c(
   P7_3 = P73_DIR
 ))
 obj_b    <- run_pipeline_up_to_pca(counts_b, "marrow_p72_p73", SEED, params)
+
+if (HVG_ONLY) {
+  cat("\nMode --hvg-only: stopped after FindVariableFeatures.\nDone.\n")
+  quit(save = "no")
+}
 
 # --- Save per-PC variance ----------------------------------------------------
 var_dt <- rbind(

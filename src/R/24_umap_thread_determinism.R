@@ -13,7 +13,7 @@
 # variables. We control threads via Sys.setenv() before each RunUMAP call.
 #
 # For each dataset (seed 1, OpenBLAS Docker t1 run):
-#   - Runs RunUMAP with 1, 2, 4, 8 threads (same seed.use = 42)
+#   - Runs RunUMAP with 1, 2 and 4 threads (same seed.use = 42)
 #   - Checks self-consistency (same thread count twice)
 #   - Reports pairwise: identical?, max|Δ|, correlation
 #
@@ -28,10 +28,12 @@ suppressPackageStartupMessages({
 
 source(here::here("src/R/paths.R"))
 
-runs_dir  <- RUNS_DIR
-datasets  <- DATASETS
+# Optional argument: one of the larger datasets (output with suffix _<dataset>).
+LARGE_ARG <- large_dataset_arg()
+datasets  <- if (is.null(LARGE_ARG)) DATASETS else LARGE_ARG
+SUFFIX    <- if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG)
 UMAP_SEED <- 42
-DIMS      <- 1:30
+DIMS      <- 1:PIPE_DIMS
 THREADS   <- c(1, 2, 4)
 
 run_id <- function(ds) {
@@ -57,7 +59,7 @@ all_results <- list()
 
 for (ds in datasets) {
   rid <- run_id(ds)
-  rds_path <- file.path(runs_dir, rid, paste0(rid, ".rds"))
+  rds_path <- run_rds(rid)
 
   if (!file.exists(rds_path)) {
     cat("---", toupper(ds), "--- (not found, skipping)\n\n")
@@ -125,8 +127,8 @@ for (ds in datasets) {
 # Save results
 if (length(all_results) > 0) {
   dt <- rbindlist(all_results)
-  fwrite(dt, csv_path("umap_thread_determinism.csv"))
-  cat("Results saved to: results/umap_thread_determinism.csv\n")
+  fwrite(dt, csv_path(sprintf("umap_thread_determinism%s.csv", SUFFIX)))
+  cat(sprintf("Results saved to: umap_thread_determinism%s.csv\n", SUFFIX))
 }
 
 cat("\nDone.\n")

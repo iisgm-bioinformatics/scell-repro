@@ -69,14 +69,18 @@ verify_blas(args$blas, strict = FALSE)
 pipeline_start <- timer_start()
 timings <- list()
 
+# Datasets are 10x filtered HDF5 files, except those flagged `format: "mtx"`
+# in config/datasets.yaml, which are 10x MEX directories.
+is_mtx <- identical(ds_config$format, "mtx")
 data_file <- file.path(config$paths$data,
-                       paste0(ds_config$output_prefix, "_filtered.h5"))
+                       paste0(ds_config$output_prefix,
+                              if (is_mtx) "_filtered_mtx" else "_filtered.h5"))
 if (!file.exists(data_file)) {
   stop("Data file not found: ", data_file, "\nSee docs/setup_guide.md for download instructions.")
 }
 
 t0 <- timer_start()
-obj <- Seurat::Read10X_h5(data_file)
+obj <- if (is_mtx) Seurat::Read10X(data_file) else Seurat::Read10X_h5(data_file)
 obj <- Seurat::CreateSeuratObject(counts = obj, project = args$dataset,
                                    min.cells = 3, min.features = 200)
 timings <- log_step_timing("LoadData", t0, timings)

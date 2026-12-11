@@ -69,7 +69,8 @@ echo ""
 
 # --- Verify dataset exists ---------------------------------------------------
 DATA_FILE="data/${DATASET}_filtered.h5"
-if [ ! -f "$DATA_FILE" ]; then
+DATA_DIR="data/${DATASET}_filtered_mtx"   # datasets distributed as 10x MEX
+if [ ! -f "$DATA_FILE" ] && [ ! -d "$DATA_DIR" ]; then
   echo "ERROR: Dataset file not found: $DATA_FILE"
   echo ""
   if [ "$DATASET" = "pbmc10k" ]; then
@@ -85,6 +86,10 @@ fi
 # --- Run the standard pipeline -----------------------------------------------
 echo "Running pipeline (same script 05 as all other experiments)..."
 echo ""
+
+# The run is labelled single-thread, so the BLAS must run on one thread. Apple
+# Accelerate does not read the OpenMP variables; it reads VECLIB_MAXIMUM_THREADS.
+export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 
 Rscript src/R/05_run_pipeline.R \
   --dataset "$DATASET" \

@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# 41_failure_rate_bound.R — Upper confidence bound on the true discordance rate
+# 41_failure_rate_bound.R — Zero-discordance count and a reference binomial bound
 # =============================================================================
 # The environmental grids return ARI = 1.000 in every pairwise comparison
 # (zero observed discordances). A point observation of "always 1.000" does not,
@@ -14,10 +14,16 @@
 #   which coincides with the "rule of three" (p_upper ~ 3 / N at 95%).
 #
 # IMPORTANT (independence caveat): the binomial model assumes independent
-# trials. The comparisons are NOT fully independent — they are drawn from only
-# four datasets and share reference runs — so the pooled bound is the
-# optimistic case. As a robustness slice that does not pool across datasets,
-# the bound is also reported within each dataset separately.
+# trials, and the comparisons are NOT independent. They share outputs: one
+# clustering enters several pairs (within a dataset and seed, NETLIB, OpenBLAS
+# and MKL give three pairs from three outputs, and the third pair is determined
+# by the other two), reference runs are reused across factors, the Annoy and
+# RANN comparisons start from the same PCA, and everything comes from four
+# datasets. Splitting by dataset does not remove that pairing structure.
+# The numbers printed here are therefore a REFERENCE CALCULATION under an
+# assumed independence model, NOT a valid confidence bound for this design.
+# What the study supports without any probability model is the descriptive
+# result: zero discordant pairs among the tested comparisons.
 #
 # N is read from the committed per-comparison CSVs, not hardcoded. The script
 # also asserts that every ARI value equals 1 (within tolerance); if any
@@ -26,8 +32,8 @@
 # Output (cat to stdout; run_all.sh tees to results/logs/failure_rate_bound.log):
 #   - per-source comparison counts and failure counts
 #   - total N, x, and min ARI observed
-#   - Clopper-Pearson upper bounds at 95% and 99%
-#   - per-dataset bounds (no cross-dataset pooling)
+#   - reference Clopper-Pearson bounds at 95% and 99% (independence model)
+#   - the same calculation per dataset (no cross-dataset pooling)
 # =============================================================================
 
 source(here::here("src/R/paths.R"))
@@ -72,6 +78,38 @@ read_env <- function(fname) {
   )
 }
 
+# Optional argument: one of the larger datasets. The same reference calculation
+# on its 390 + 390 comparisons of the five factors (53_large_dataset_factors.R),
+# for all pairs and for the pairs whose two runs selected the same variable
+# features; nothing is written, the log holds the numbers.
+LARGE_ARG <- large_dataset_arg()
+if (!is.null(LARGE_ARG)) {
+  lf <- read.csv(csv_path(large_csv_name("large_dataset_factors", LARGE_ARG)), stringsAsFactors = FALSE)
+  nfeat <- max(lf$hvg_shared)
+  cat("=======================================================================\n")
+  cat("DISCORDANCE COUNT AND REFERENCE BINOMIAL BOUND:", LARGE_ARG, "\n")
+  cat("=======================================================================\n")
+  cat("(reference calculation under an assumed independence model; the comparisons\n")
+  cat(" share outputs, so these are not valid confidence bounds)\n\n")
+  for (grp in c("all pairs", "pairs with the same variable features", "pairs with different variable features")) {
+    sub <- switch(grp, "all pairs" = lf,
+                  "pairs with the same variable features" = lf[lf$hvg_shared == nfeat, ],
+                  lf[lf$hvg_shared < nfeat, ])
+    if (nrow(sub) == 0) { cat(sprintf("%s: none\n\n", grp)); next }
+    ari <- c(sub$ari_annoy, sub$ari_rann)
+    N <- length(ari); X <- sum(ari < (1 - ARI_TOL))
+    cat(sprintf("%s: N = %d comparisons (%d Annoy + %d RANN), discordant = %d, min ARI = %.6f\n",
+                grp, N, nrow(sub), nrow(sub), X, min(ari)))
+    for (conf in c(0.95, 0.99)) {
+      ub <- cp_upper(X, N, conf)
+      cat(sprintf("  %2.0f%% : p < %.4f%%\n", conf * 100, ub * 100))
+    }
+    cat("\n")
+  }
+  cat("Done.\n")
+  quit(save = "no", status = 0)
+}
+
 cat("=======================================================================\n")
 cat("FAILURE-RATE UPPER BOUND FROM ZERO OBSERVED DISCORDANCES\n")
 cat("=======================================================================\n\n")
@@ -92,7 +130,9 @@ minari <- min(all_rows$ari)
 cat(sprintf("  %-30s n=%4d   failures=%d\n", "TOTAL", N, X))
 cat(sprintf("\nMin ARI observed across all %d comparisons: %.6f\n", N, minari))
 
-cat("\nOne-sided upper confidence bound on the true discordance rate p\n")
+cat("\nREFERENCE CALCULATION UNDER AN ASSUMED INDEPENDENCE MODEL\n")
+cat("(not a valid confidence bound for this design: comparisons share outputs)\n")
+cat("One-sided upper bound on the discordance rate p if trials were independent\n")
 cat(sprintf("(Clopper-Pearson exact, x = %d failures in N = %d):\n", X, N))
 for (conf in c(0.95, 0.99)) {
   ub <- cp_upper(X, N, conf)
@@ -108,9 +148,10 @@ for (p in c(0.05, 0.01, 0.005)) {
               p * 100, N, (1 - p)^N))
 }
 
-cat("\nRobustness to non-independence (no cross-dataset pooling):\n")
-cat("  The comparisons share four datasets, so the pooled bound above is the\n")
-cat("  optimistic case. Restricting to a single dataset at a time:\n")
+cat("\nSame reference calculation within each dataset (no cross-dataset pooling).\n")
+cat("  Restricting to one dataset removes the between-dataset dependence only;\n")
+cat("  the shared-output pairing inside a dataset remains, so these are not\n")
+cat("  valid confidence bounds either:\n")
 for (ds in DATASETS) {
   sub <- all_rows[all_rows$dataset == ds, ]
   if (nrow(sub) == 0) next

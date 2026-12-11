@@ -2,8 +2,10 @@
 # Dataset Definitions
 # scell-repro: Computational reproducibility in scRNA-seq with Seurat
 # =============================================================================
-# All datasets are public, from 10x Genomics, <=10k cells.
-# URLs point to the filtered feature-barcode matrix (HDF5 format).
+# The four primary datasets are public, from 10x Genomics, <=12k cells.
+# URLs point to the filtered feature-barcode matrix (HDF5 format); each file
+# was downloaded from its URL and its MD5 checked against the value below
+# (last verified 2026-11-26).
 
 datasets:
   pbmc10k:
@@ -26,7 +28,7 @@ datasets:
     complexity: "medium-high"
     purpose: "Generalization to continuous biology, different organism"
     chemistry: "Universal 3' v3.1"
-    url: "manual_download"  # Requires 10x Genomics account; dataset: 5k Mouse E18 Combined Cortex, Hippocampus and Subventricular Zone Cells
+    url: "https://cf.10xgenomics.com/samples/cell-exp/6.0.0/SC3_v3_NextGem_DI_Neurons_5K_SC3_v3_NextGem_DI_Neurons_5K/SC3_v3_NextGem_DI_Neurons_5K_SC3_v3_NextGem_DI_Neurons_5K_count_sample_feature_bc_matrix.h5"   # 10x dataset "5k Mouse E18 Combined Cortex, Hippocampus and Subventricular Zone Cells" (Cell Ranger 6.0.0; per-sample filtered matrix)
     md5: "04a0c4a7cf54fdb0fab0f2271af04603"
     output_prefix: "mouse_brain"
 
@@ -38,7 +40,7 @@ datasets:
     complexity: "low"
     purpose: "Control for preparation/scale effect, same biology as pbmc10k"
     chemistry: "Universal 3' v4"
-    url: "manual_download"  # Requires 10x Genomics account; dataset: 5k Human PBMCs (Donor 1)
+    url: "https://cf.10xgenomics.com/samples/cell-exp/9.0.0/5k_Human_Donor1_PBMC_3p_gem-x_5k_Human_Donor1_PBMC_3p_gem-x/5k_Human_Donor1_PBMC_3p_gem-x_5k_Human_Donor1_PBMC_3p_gem-x_count_sample_filtered_feature_bc_matrix.h5"   # 10x dataset "5k Human PBMCs (Donor 1)" (Cell Ranger 9.0.0; per-sample filtered matrix)
     md5: "9945e1b94d62375d4b845ac8cc2bbae9"
     output_prefix: "pbmc5k"
 
@@ -50,6 +52,38 @@ datasets:
     complexity: "high"
     purpose: "Continuous trajectory: cardiomyocyte maturation, endothelial development, fibroblast lineages"
     chemistry: "Universal 3' v3"
-    url: "manual_download"  # 10x Genomics public dataset: 10k Heart Cells from an E18 mouse (v3 chemistry)
+    url: "https://cf.10xgenomics.com/samples/cell-exp/3.0.0/heart_10k_v3/heart_10k_v3_filtered_feature_bc_matrix.h5"   # 10x dataset "10k Heart Cells from an E18 mouse (v3 chemistry)"
     md5: "e878037dc364d0f1c1aa3845e8a5f7c2"
     output_prefix: "heart_e18"
+
+# -----------------------------------------------------------------------------
+# Supplementary datasets — NOT part of the main 4-dataset grid.
+# Used only for the reduced large-dataset replication (3 BLAS x 30 seeds).
+# -----------------------------------------------------------------------------
+supplementary_datasets:
+  pbmc68k:
+    name: "Fresh 68k PBMCs (Donor A)"
+    description: "Fresh 68k PBMCs from a healthy donor (Zheng et al. 2017), 68,579 cells"
+    organism: "Homo sapiens"
+    cells_approx: 68000
+    complexity: "low"
+    purpose: "Scale check: one dataset above 50k cells"
+    chemistry: "3' v1"
+    format: "mtx"   # filtered_matrices_mex/hg19 extracted to data/pbmc68k_filtered_mtx/
+    url: "https://cf.10xgenomics.com/samples/cell-exp/1.1.0/fresh_68k_pbmc_donor_a/fresh_68k_pbmc_donor_a_filtered_gene_bc_matrices.tar.gz"
+    md5: "0c8c546cbadc8ea8eb45be6cfe040852"   # of the tar.gz
+    md5_mtx: "470f2c2796bd19d2c2b87224520eb437"   # of matrix.mtx after extraction
+    output_prefix: "pbmc68k"
+  lung65k:
+    name: "Human lung cell atlas, 10x droplet cells"
+    description: "Human lung and matched blood, 3 donors (Travaglini et al. 2020), 65,662 cells"
+    organism: "Homo sapiens"
+    cells_approx: 65000
+    complexity: "high"
+    purpose: "Scale check: second dataset above 50k cells, solid tissue"
+    chemistry: "3' v2"
+    format: "mtx"   # raw counts of local.h5ad converted with workflows/large_dataset/h5ad_to_mtx.R to data/lung65k_filtered_mtx/
+    url: "https://zenodo.org/api/records/7904640/files/local.h5ad/content"
+    md5: "1c459fce6fd4aa1a9fa4a87e1ccfab70"   # of local.h5ad
+    md5_mtx: "72b924c677d8e0d1f7b96976caa206f1"   # of matrix.mtx after conversion
+    output_prefix: "lung65k"

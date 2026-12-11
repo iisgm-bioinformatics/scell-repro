@@ -36,11 +36,12 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir  <- RUNS_DIR
 datasets  <- DATASETS
 seeds     <- SEEDS
-blas_list <- c("netlib", "openblas", "mkl")
+blas_list <- BLAS_LIBS
 
 blas_pairs <- list(
   list(ref = "mkl",    test = "netlib"),
@@ -51,24 +52,9 @@ blas_pairs <- list(
 k_levels <- c(5, 10, 15, 20, 30, 50)
 backends <- c("annoy", "rann")
 
-DIMS <- 30
-RES  <- 0.8
-ALG  <- 1
 
 run_id_for <- function(ds, bl, s) {
   sprintf("%s__docker_%s_t1_s%03d_v540", ds, bl, s)
-}
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
-
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab); d <- choose(n, 2)
-  expected <- b * c / d; max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
 }
 
 cat("=======================================================================\n")
@@ -88,10 +74,7 @@ cluster_key <- function(ds, bl, s, k, backend) {
 }
 
 recluster_one <- function(obj, k, backend, seed) {
-  obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = k,
-                       nn.method = backend, verbose = FALSE)
-  obj <- FindClusters(obj, resolution = RES, algorithm = ALG,
-                      random.seed = seed, verbose = FALSE)
+  obj <- recluster(obj, seed, k = k, nn.method = backend)
   as.character(obj$seurat_clusters)
 }
 
@@ -106,7 +89,7 @@ for (ds in datasets) {
     # Load all 3 BLAS for this (dataset, seed) and cache reclusterings
     for (bl in blas_list) {
       rid  <- run_id_for(ds, bl, s)
-      path <- rds_for(rid)
+      path <- run_rds(rid)
       if (!file.exists(path)) {
         cat("  SKIP", rid, "— file not found\n")
         next

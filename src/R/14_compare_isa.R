@@ -14,26 +14,13 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
 runs_dir <- RUNS_DIR
 datasets <- DATASETS
 seeds    <- SEEDS
 isa_levels <- c("sse4_2", "avx2", "avx512")
 ref_isa    <- "avx512"  # reference = native ISA of this CPU
-
-# --- ARI ---
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab)
-  d <- choose(n, 2)
-  expected <- b * c / d
-  max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
 
 # --- Jaccard ---
 jaccard <- function(a, b) {
@@ -77,8 +64,8 @@ for (ds in datasets) {
       rid_ref  <- paste0(ds, "__docker_mkl-", ref_isa, "_t1_s", sp, "_v540")
       rid_test <- paste0(ds, "__docker_mkl-", test_isa, "_t1_s", sp, "_v540")
 
-      rds_ref  <- file.path(runs_dir, rid_ref, paste0(rid_ref, ".rds"))
-      rds_test <- file.path(runs_dir, rid_test, paste0(rid_test, ".rds"))
+      rds_ref  <- run_rds(rid_ref)
+      rds_test <- run_rds(rid_test)
       mark_ref  <- file.path(runs_dir, rid_ref, paste0(rid_ref, "_markers.csv"))
       mark_test <- file.path(runs_dir, rid_test, paste0(rid_test, "_markers.csv"))
 
@@ -117,7 +104,7 @@ for (ds in datasets) {
     total_cells <- if (n_compared > 0) {
       sp1 <- sprintf("%03d", seeds[1])
       rid1 <- paste0(ds, "__docker_mkl-", ref_isa, "_t1_s", sp1, "_v540")
-      ncol(readRDS(file.path(runs_dir, rid1, paste0(rid1, ".rds"))))
+      ncol(readRDS(run_rds(rid1)))
     } else 0
 
     cat(sprintf("  AVX-512 vs %s (%d seeds, %d missing):\n", toupper(test_isa), n_compared, missing))
@@ -148,7 +135,7 @@ for (ds in datasets) {
 
   for (isa in isa_levels) {
     rid <- paste0(ds, "__docker_mkl-", isa, "_t1_s", sp, "_v540")
-    rds <- file.path(runs_dir, rid, paste0(rid, ".rds"))
+    rds <- run_rds(rid)
     if (!file.exists(rds)) {
       cat("  MISSING:", rid, "\n")
       next
@@ -207,7 +194,7 @@ for (ds in datasets) {
   obj_list <- list()
   for (isa in c(ref_isa, "sse4_2")) {
     rid <- paste0(ds, "__docker_mkl-", isa, "_t1_s", sp, "_v540")
-    rds <- file.path(runs_dir, rid, paste0(rid, ".rds"))
+    rds <- run_rds(rid)
     if (file.exists(rds)) obj_list[[isa]] <- readRDS(rds)
   }
 

@@ -13,26 +13,13 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
 runs_dir <- RUNS_DIR
 datasets <- DATASETS
 seeds    <- SEEDS
 thread_counts <- c(2, 4)
 ref_threads <- 1
-
-# --- ARI ---
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab)
-  d <- choose(n, 2)
-  expected <- b * c / d
-  max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
 
 # --- Jaccard ---
 jaccard <- function(a, b) {
@@ -72,8 +59,8 @@ for (ds in datasets) {
       rid_ref  <- paste0(ds, "__docker_openblas_t", ref_threads, "_s", sp, "_v540")
       rid_test <- paste0(ds, "__docker_openblas_t", threads, "_s", sp, "_v540")
 
-      rds_ref  <- file.path(runs_dir, rid_ref, paste0(rid_ref, ".rds"))
-      rds_test <- file.path(runs_dir, rid_test, paste0(rid_test, ".rds"))
+      rds_ref  <- run_rds(rid_ref)
+      rds_test <- run_rds(rid_test)
       mark_ref  <- file.path(runs_dir, rid_ref, paste0(rid_ref, "_markers.csv"))
       mark_test <- file.path(runs_dir, rid_test, paste0(rid_test, "_markers.csv"))
 
@@ -111,7 +98,7 @@ for (ds in datasets) {
     total_cells <- if (n_compared > 0) {
       sp1 <- sprintf("%03d", seeds[1])
       rid1 <- paste0(ds, "__docker_openblas_t", ref_threads, "_s", sp1, "_v540")
-      ncol(readRDS(file.path(runs_dir, rid1, paste0(rid1, ".rds"))))
+      ncol(readRDS(run_rds(rid1)))
     } else 0
 
     cat(sprintf("  t1 vs t%d (%d seeds compared, %d missing):\n", threads, n_compared, missing))

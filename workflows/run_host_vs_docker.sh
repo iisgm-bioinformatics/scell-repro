@@ -10,7 +10,7 @@
 # Matches Docker runs at results/runs/<dataset>__docker_<blas>_t1_s<seed>_v540
 # with same (dataset, blas, seed) at results/runs/<dataset>__host_<blas>_t1_...
 #
-# Threading (t4/t8) on host is NOT tested because Docker results already
+# Threading (t2/t4) on host is NOT tested because Docker results already
 # showed threading has zero effect on clustering (ARI=1.0 with both Annoy
 # and RANN).
 # =============================================================================
@@ -19,12 +19,17 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 
-DATASETS=("pbmc5k" "pbmc10k" "mouse_brain" "heart_e18")
-SEEDS=($(seq 1 30))
-BLAS_LIST=("NETLIB" "OPENBLAS")
+# The datasets, seeds, libraries and log name can be restricted through the
+# environment (SCELL_DATASETS, SCELL_SEEDS, SCELL_HOST_BLAS, SCELL_LOG_TAG),
+# e.g. to run the two larger datasets or to split the work over several
+# concurrent launchers. Without them the launcher runs the four full-grid
+# datasets, seeds 1 to 30 and both libraries.
+DATASETS=(${SCELL_DATASETS:-pbmc5k pbmc10k mouse_brain heart_e18})
+SEEDS=(${SCELL_SEEDS:-$(seq 1 30)})
+BLAS_LIST=(${SCELL_HOST_BLAS:-NETLIB OPENBLAS})
 
 LOG_DIR="${PROJECT_DIR}/results"
-MAIN_LOG="${LOG_DIR}/host_runs.log"
+MAIN_LOG="${LOG_DIR}/host_runs${SCELL_LOG_TAG:+_$SCELL_LOG_TAG}.log"
 mkdir -p "$LOG_DIR"
 
 total=$(( ${#DATASETS[@]} * ${#SEEDS[@]} * ${#BLAS_LIST[@]} ))

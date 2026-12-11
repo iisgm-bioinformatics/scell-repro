@@ -2,11 +2,10 @@
 # =============================================================================
 # run_threading_test.sh — Test BLAS multi-threading effect on reproducibility
 # =============================================================================
-# Runs the pipeline with different thread counts (1, 2, 4, 8) on the
-# OpenBLAS-openmp Docker image. Thread=1 runs already exist from the main
-# experiment, so only 2, 4, 8 are executed here.
+# Runs the pipeline with 2 and 4 threads on the OpenBLAS-openmp Docker image.
+# The 1-thread runs already exist from the BLAS grid.
 #
-# 3 datasets x 30 seeds x 3 thread counts = 270 new runs
+# 4 datasets x 30 seeds x 2 thread counts = 240 runs
 # =============================================================================
 # Usage:
 #   bash workflows/run_threading_test.sh
@@ -15,10 +14,14 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="scell-repro/r-openblas"
-DATASETS=("pbmc5k" "pbmc10k" "mouse_brain" "heart_e18")
-SEEDS=$(seq 1 30)
+# The datasets, seeds and log name can be restricted through the environment
+# (SCELL_DATASETS, SCELL_SEEDS, SCELL_LOG_TAG), e.g. to run the two larger
+# datasets or to split the work over several concurrent launchers. Without
+# them the launcher runs the four full-grid datasets and seeds 1 to 30.
+DATASETS=(${SCELL_DATASETS:-pbmc5k pbmc10k mouse_brain heart_e18})
+SEEDS=${SCELL_SEEDS:-$(seq 1 30)}
 THREAD_COUNTS=(2 4)
-LOGFILE="$PROJECT_DIR/results/logs/threading_test.log"
+LOGFILE="$PROJECT_DIR/results/logs/threading_test${SCELL_LOG_TAG:+_$SCELL_LOG_TAG}.log"
 mkdir -p "$PROJECT_DIR/results/logs"
 
 DOCKER_BASE="-v $PROJECT_DIR/data:/workspace/data:ro \
@@ -27,7 +30,7 @@ DOCKER_BASE="-v $PROJECT_DIR/data:/workspace/data:ro \
              -v $PROJECT_DIR/results:/workspace/results \
              -w /workspace"
 
-TOTAL_EXPECTED=$(( ${#DATASETS[@]} * 30 * ${#THREAD_COUNTS[@]} ))
+TOTAL_EXPECTED=$(( ${#DATASETS[@]} * $(echo $SEEDS | wc -w) * ${#THREAD_COUNTS[@]} ))
 
 echo "=== Threading test started: $(date) ===" | tee "$LOGFILE"
 echo "Image: $IMAGE" | tee -a "$LOGFILE"

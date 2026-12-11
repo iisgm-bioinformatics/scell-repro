@@ -20,20 +20,19 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir      <- RUNS_DIR
 datasets      <- DATASETS
 seeds         <- SEEDS
 thread_counts <- c(2, 4)
 ref_threads   <- 1
 
-DIMS    <- 30
-K_PARAM <- 20
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
 
 run_id_for <- function(ds, tc, s) {
   sprintf("%s__docker_openblas_t%d_s%03d_v540", ds, tc, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("THREADING VERIFICATION: KNN IDENTITY + PCA DRIFT BY PC RANGE\n")
@@ -57,8 +56,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref  <- run_id_for(ds, ref_threads, s)
       rid_test <- run_id_for(ds, tc, s)
-      p_ref  <- rds_for(rid_ref)
-      p_test <- rds_for(rid_test)
+      p_ref  <- run_rds(rid_ref)
+      p_test <- run_rds(rid_test)
       if (!file.exists(p_ref) || !file.exists(p_test)) next
 
       obj_ref  <- readRDS(p_ref)
@@ -119,8 +118,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref  <- run_id_for(ds, ref_threads, s)
       rid_test <- run_id_for(ds, tc, s)
-      p_ref  <- rds_for(rid_ref)
-      p_test <- rds_for(rid_test)
+      p_ref  <- run_rds(rid_ref)
+      p_test <- run_rds(rid_test)
       if (!file.exists(p_ref) || !file.exists(p_test)) next
 
       obj_ref  <- readRDS(p_ref)
@@ -128,8 +127,7 @@ for (ds in datasets) {
       ea <- Embeddings(obj_ref, "pca")
       eb <- Embeddings(obj_test, "pca")
 
-      signs <- sign(colSums(ea * eb))
-      signs[signs == 0] <- 1
+      signs <- pc_signs(ea, eb)
       eb_aligned <- sweep(eb, 2, signs, "*")
       diff_mat <- ea - eb_aligned
 

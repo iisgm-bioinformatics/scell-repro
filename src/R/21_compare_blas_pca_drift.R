@@ -26,11 +26,11 @@ suppressPackageStartupMessages({
 
 # --- Config ---
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir   <- RUNS_DIR
 datasets   <- DATASETS
 seeds      <- SEEDS
-blas_list  <- c("netlib", "openblas", "mkl")
+blas_list  <- BLAS_LIBS
 blas_pairs <- combn(blas_list, 2, simplify = FALSE)
 out_csv    <- csv_path("blas_pca_drift.csv")
 
@@ -58,8 +58,8 @@ for (ds in datasets) {
       sp  <- sprintf("%03d", s)
       r1  <- paste0(ds, "__docker_", b1, "_t1_s", sp, "_v540")
       r2  <- paste0(ds, "__docker_", b2, "_t1_s", sp, "_v540")
-      p1  <- file.path(runs_dir, r1, paste0(r1, ".rds"))
-      p2  <- file.path(runs_dir, r2, paste0(r2, ".rds"))
+      p1  <- run_rds(r1)
+      p2  <- run_rds(r2)
 
       if (!file.exists(p1) || !file.exists(p2)) next
 
@@ -69,8 +69,7 @@ for (ds in datasets) {
       eb <- Embeddings(b, "pca")
 
       # Per-component sign alignment
-      signs <- sign(colSums(ea * eb))
-      signs[signs == 0] <- 1
+      signs <- pc_signs(ea, eb)
       eb_aligned <- sweep(eb, 2, signs, "*")
 
       raw_max      <- c(raw_max,      max(abs(ea - eb)))

@@ -13,8 +13,12 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT_DIR"
 
-DATASETS=("pbmc5k" "pbmc10k" "mouse_brain" "heart_e18")
-SEEDS=($(seq 1 30))
+# The datasets, seeds can be restricted through the environment
+# (SCELL_DATASETS, SCELL_SEEDS), e.g. to run the two larger
+# datasets or to split the work over several concurrent launchers. Without
+# them the launcher runs the four full-grid datasets and seeds 1 to 30.
+DATASETS=(${SCELL_DATASETS:-pbmc5k pbmc10k mouse_brain heart_e18})
+SEEDS=(${SCELL_SEEDS:-$(seq 1 30)})
 ISA_LEVELS=("SSE4_2" "AVX2" "AVX512")
 IMAGE="scell-repro/r-mkl"
 

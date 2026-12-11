@@ -14,7 +14,8 @@ load_config <- function(config_dir = here::here("config")) {
 
   config <- list(
     params = params,
-    datasets = datasets$datasets
+    # Full-grid datasets plus the larger ones (counted apart from the grid)
+    datasets = c(datasets$datasets, datasets$supplementary_datasets)
   )
 
   # Derive paths

@@ -25,15 +25,15 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir  <- RUNS_DIR
 datasets  <- DATASETS
 seeds     <- SEEDS
 coretypes <- c("prescott", "nehalem", "haswell", "zen")
 ref_ct    <- "native"   # existing OpenBLAS runs (auto-detected SKYLAKEX)
 
-DIMS    <- 30
-K_PARAM <- 20
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
 
 run_id_for <- function(ds, ct, s) {
   if (ct == "native") {
@@ -42,7 +42,6 @@ run_id_for <- function(ds, ct, s) {
     sprintf("%s__docker_openblas_%s_t1_s%03d_v540", ds, ct, s)
   }
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("CORETYPE VERIFICATION: KNN IDENTITY + PCA DRIFT BY PC RANGE\n")
@@ -67,7 +66,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref <- run_id_for(ds, ref_ct, s)
       rid_ct  <- run_id_for(ds, ct, s)
-      p_ref <- rds_for(rid_ref); p_ct <- rds_for(rid_ct)
+      p_ref <- run_rds(rid_ref); p_ct <- run_rds(rid_ct)
       if (!file.exists(p_ref) || !file.exists(p_ct)) {
         cat(sprintf("  MISSING: seed %d (%s or %s)\n", s,
                     ifelse(!file.exists(p_ref), rid_ref, ""),
@@ -136,7 +135,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_ref <- run_id_for(ds, ref_ct, s)
       rid_ct  <- run_id_for(ds, ct, s)
-      p_ref <- rds_for(rid_ref); p_ct <- rds_for(rid_ct)
+      p_ref <- run_rds(rid_ref); p_ct <- run_rds(rid_ct)
       if (!file.exists(p_ref) || !file.exists(p_ct)) next
 
       obj_ref <- readRDS(p_ref)
@@ -145,8 +144,7 @@ for (ds in datasets) {
       eb <- Embeddings(obj_ct, "pca")
 
       # Sign alignment per component
-      signs <- sign(colSums(ea * eb))
-      signs[signs == 0] <- 1
+      signs <- pc_signs(ea, eb)
       eb_aligned <- sweep(eb, 2, signs, "*")
       diff_mat <- ea - eb_aligned
 
@@ -229,5 +227,26 @@ cat(sprintf("Drift ratio (PC31-50 / PC1-30): median=%.0f  min=%.0f  max=%.0f\n",
 
 fwrite(drift_dt, csv_path("coretype_pca_drift_by_range.csv"))
 cat("\nSaved: results/coretype_pca_drift_by_range.csv\n")
+
+# =========================================================================
+# Part 3: which forced kernels give the same PCA
+# =========================================================================
+# Parts 1 and 2 compare each forced kernel with the auto-selected one. This
+# part compares the forced kernels with each other, to show how many distinct
+# arithmetic paths the four settings exercise.
+cat("\n=== PART 3: BIT-IDENTITY OF THE PCA BETWEEN FORCED KERNELS ===\n\n")
+ident <- matrix(0L, length(coretypes), length(coretypes), dimnames = list(coretypes, coretypes))
+n_cmp <- 0
+for (ds in datasets) for (s in seeds) {
+  files <- vapply(coretypes, function(ct) run_rds(run_id_for(ds, ct, s)), character(1))
+  if (!all(file.exists(files))) next
+  emb <- lapply(files, function(f) Embeddings(readRDS(f), "pca"))
+  n_cmp <- n_cmp + 1
+  for (i in seq_along(coretypes)) for (j in seq_along(coretypes))
+    ident[i, j] <- ident[i, j] + identical(emb[[i]], emb[[j]])
+  rm(emb)
+}
+cat(sprintf("  Bit-identical PCA embeddings, out of %d dataset x seed:\n", n_cmp))
+print(ident)
 
 cat("\nDone.\n")

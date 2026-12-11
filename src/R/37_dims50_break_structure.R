@@ -37,41 +37,35 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir <- RUNS_DIR
-DATASET  <- "mouse_brain"
-SEEDS    <- 1:30  # script-local: full grid; matches paths.R::SEEDS
+# Optional argument: one of the larger datasets (output with the suffix
+# _<dataset>). The reclusterings then run as parallel tasks (SCELL_CORES), one
+# per stored run, and each pair carries the number of variable features its
+# two runs share (from 55_large_dataset_dims.R): where they differ, the labels
+# differ at every dims level and the structure is not that of the dims = 1:50
+# break.
+LARGE_ARG <- large_dataset_arg()
+DATASET  <- if (is.null(LARGE_ARG)) "mouse_brain" else LARGE_ARG
+SUFFIX   <- if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG)
+N_CORES  <- as.integer(Sys.getenv("SCELL_CORES", "1"))
 DIMS     <- 50
-K_PARAM  <- 20
-RES      <- 0.8
-ALG      <- 1
+K_PARAM  <- PIPE_K_PARAM
+RES      <- PIPE_RES
+ALG      <- PIPE_ALG
 
 run_id_for <- function(ds, suffix, s) {
   sprintf("%s__%s_s%03d_v540", ds, suffix, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 # ARI helper (matches scripts 12, 22, 29)
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab); d <- choose(n, 2)
-  expected <- b * c / d; max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
-
 # =============================================================================
 # Recluster at dims=1:50 and return integer cluster vector
 # =============================================================================
 recluster_dims50 <- function(rds_path, seed) {
   obj <- readRDS(rds_path)
-  obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = K_PARAM,
-                       nn.method = "rann", verbose = FALSE)
-  obj <- FindClusters(obj, resolution = RES, algorithm = ALG,
-                      random.seed = seed, verbose = FALSE)
+  obj <- recluster(obj, seed, dims = DIMS)
   v <- as.integer(as.character(obj$seurat_clusters))
   rm(obj); gc(verbose = FALSE)
   v
@@ -173,12 +167,28 @@ cluster_cache <- vector("list", length(keys))
 names(cluster_cache) <- names(keys)
 
 t_start <- Sys.time()
-for (k_name in names(keys)) {
+if (!is.null(LARGE_ARG)) {
+  tasks <- CJ(k = names(keys), s = SEEDS, sorted = FALSE)
+  tasks[, path := run_rds(run_id_for(DATASET, unlist(keys[k]), s)), by = seq_len(nrow(tasks))]
+  if (!all(file.exists(tasks$path))) stop("Stored runs missing for ", DATASET)
+  res <- parallel::mclapply(seq_len(nrow(tasks)),
+                            function(i) recluster_dims50(tasks$path[i], tasks$s[i]),
+                            mc.cores = max(1, N_CORES), mc.preschedule = FALSE)
+  stop_if_failed(res)
+  if (any(sapply(res, is.null))) stop("Task(s) lost (NULL result): ",
+    paste(sprintf("%s seed %d", tasks$k, tasks$s)[sapply(res, is.null)], collapse = ", "))
+  for (k_name in names(keys)) {
+    i <- which(tasks$k == k_name)
+    cluster_cache[[k_name]] <- setNames(res[i], as.character(tasks$s[i]))
+  }
+  rm(res)
+}
+for (k_name in (if (is.null(LARGE_ARG)) names(keys) else character(0))) {
   cluster_cache[[k_name]] <- vector("list", length(SEEDS))
   names(cluster_cache[[k_name]]) <- as.character(SEEDS)
   for (s in SEEDS) {
     rid <- run_id_for(DATASET, keys[[k_name]], s)
-    path <- rds_for(rid)
+    path <- run_rds(rid)
     if (!file.exists(path)) {
       cat(sprintf("  MISSING: %s\n", rid))
       next
@@ -241,10 +251,20 @@ for (pp in pairs_def) {
 }
 
 dt <- rbindlist(results)
-fwrite(dt, csv_path("dims50_break_structure.csv"))
+if (!is.null(LARGE_ARG)) {
+  pk <- function(a, b) mapply(function(x, y) paste(sort(c(x, y)), collapse = "|"), a, b)
+  hv <- fread(csv_path(large_csv_name("large_dataset_dims", LARGE_ARG)))[
+    dims == DIMS, .(pair = pk(ref, test), seed, hvg_shared)]
+  dt[, pair := pk(ref_key, test_key)]
+  dt <- merge(dt, hv, by = c("pair", "seed"), all.x = TRUE, sort = FALSE)[, pair := NULL]
+  setcolorder(dt, c("dataset", "factor", "ref_key", "test_key", "seed"))
+  cat(sprintf("\nPairs absent from the table of 55 (no hvg_shared): %d of %d\n",
+              sum(is.na(dt$hvg_shared)), nrow(dt)))
+}
+fwrite(dt, csv_path(sprintf("dims50_break_structure%s.csv", SUFFIX)))
 
 cat("\n=======================================================================\n")
-cat("SUMMARY — break structure at dims=1:50, mouse_brain\n")
+cat(sprintf("SUMMARY — break structure at dims=1:50, %s\n", DATASET))
 cat("=======================================================================\n\n")
 
 cat("--- Cases with ARI < 1.0 (the actual break) ---\n")
@@ -278,8 +298,17 @@ print(dt[, .(n_cases    = .N,
              max_frac_flip = max(frac_cells_flipping))
          , by = factor][order(factor)])
 
+if (!is.null(LARGE_ARG) && any(!is.na(dt$hvg_shared))) {
+  cat("\n--- Per factor, pairs with the same variable features only ---\n")
+  sm <- dt[hvg_shared == max(hvg_shared, na.rm = TRUE)]
+  print(sm[, .(n_cases = .N, n_breaks = sum(ari < 1), med_ari = median(ari), min_ari = min(ari),
+               med_flip = median(n_cells_flipping), max_flip = max(n_cells_flipping),
+               max_frac_flip = max(frac_cells_flipping)), by = factor][order(factor)])
+  bs <- sm[ari < 1]
+  if (nrow(bs) > 0) { cat("Pattern in those breaks:\n"); print(bs[, .N, by = pattern]) }
+}
 cat("\n--- Worst case per factor ---\n")
 print(dt[order(ari)][, head(.SD, 1), by = factor])
 
-cat("\nSaved: results/dims50_break_structure.csv\n")
+cat(sprintf("\nSaved: results/dims50_break_structure%s.csv\n", SUFFIX))
 cat("Done.\n")

@@ -385,8 +385,8 @@ if (length(missing_packages) == 0) {
 
   cat("\nNext steps:\n")
   cat("  1. Verify BLAS detection:  Rscript -e 'source(\"src/R/utils/blas_check.R\"); print_blas_summary()'\n")
-  cat("  2. Download the 4 datasets manually from 10x Genomics into data/\n")
-  cat("     (expected filenames and MD5s are listed in config/datasets.yaml)\n")
+  cat("  2. Download the 4 datasets from 10x Genomics into data/\n")
+  cat("     (URLs, expected filenames and MD5s are listed in config/datasets.yaml)\n")
   cat("  3. Build Docker images:    bash containers/build.sh\n")
   cat("  4. Run an experiment grid: bash workflows/run_blas_containers.sh\n")
   cat("\n")

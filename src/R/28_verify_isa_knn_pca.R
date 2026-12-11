@@ -22,21 +22,20 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir   <- RUNS_DIR
 datasets   <- DATASETS
 seeds      <- SEEDS
 isa_levels <- c("sse4_2", "avx2", "avx512")
 ref_isa    <- "avx512"
 isa_pairs  <- lapply(setdiff(isa_levels, ref_isa), function(x) c(ref_isa, x))
 
-DIMS    <- 30
-K_PARAM <- 20
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
 
 run_id_for <- function(ds, isa, s) {
   sprintf("%s__docker_mkl-%s_t1_s%03d_v540", ds, isa, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("ISA VERIFICATION: KNN IDENTITY + PCA DRIFT BY PC RANGE\n")
@@ -62,7 +61,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid1 <- run_id_for(ds, i1, s)
       rid2 <- run_id_for(ds, i2, s)
-      p1 <- rds_for(rid1); p2 <- rds_for(rid2)
+      p1 <- run_rds(rid1); p2 <- run_rds(rid2)
       if (!file.exists(p1) || !file.exists(p2)) {
         cat(sprintf("  MISSING: seed %d (%s or %s)\n", s,
                     ifelse(!file.exists(p1), rid1, ""),
@@ -132,7 +131,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid1 <- run_id_for(ds, i1, s)
       rid2 <- run_id_for(ds, i2, s)
-      p1 <- rds_for(rid1); p2 <- rds_for(rid2)
+      p1 <- run_rds(rid1); p2 <- run_rds(rid2)
       if (!file.exists(p1) || !file.exists(p2)) next
 
       obj1 <- readRDS(p1)
@@ -141,8 +140,7 @@ for (ds in datasets) {
       eb <- Embeddings(obj2, "pca")
 
       # Sign alignment per component
-      signs <- sign(colSums(ea * eb))
-      signs[signs == 0] <- 1
+      signs <- pc_signs(ea, eb)
       eb_aligned <- sweep(eb, 2, signs, "*")
 
       diff_mat <- ea - eb_aligned
@@ -229,5 +227,28 @@ cat(sprintf("Drift ratio (PC31-50 / PC1-30): median=%.0f  min=%.0f  max=%.0f\n",
 
 fwrite(drift_dt, csv_path("isa_pca_drift_by_range.csv"))
 cat("\nSaved: results/isa_pca_drift_by_range.csv\n")
+
+# =========================================================================
+# Part 3: forced AVX-512 against MKL with no instruction-set setting
+# =========================================================================
+# AVX-512 is the path MKL selects by itself on this CPU. Some analyses take
+# the forced AVX-512 run as the ISA reference and others the default MKL run
+# of the BLAS grid; this part checks that the two are the same run output.
+cat("\n=== PART 3: FORCED AVX-512 vs DEFAULT MKL (BLAS grid) ===\n\n")
+n_cmp <- 0; n_pca <- 0; n_hvg <- 0; n_cl <- 0
+for (ds in datasets) for (s in seeds) {
+  rid_a <- sprintf("%s__docker_mkl_t1_s%03d_v540", ds, s)
+  rid_b <- run_id_for(ds, "avx512", s)
+  if (!file.exists(run_rds(rid_a)) || !file.exists(run_rds(rid_b))) next
+  oa <- readRDS(run_rds(rid_a)); ob <- readRDS(run_rds(rid_b))
+  n_cmp <- n_cmp + 1
+  n_pca <- n_pca + identical(Embeddings(oa, "pca"), Embeddings(ob, "pca"))
+  n_hvg <- n_hvg + identical(VariableFeatures(oa), VariableFeatures(ob))
+  n_cl  <- n_cl  + identical(as.character(oa$seurat_clusters), as.character(ob$seurat_clusters))
+  rm(oa, ob)
+}
+cat(sprintf("  PCA embedding bit-identical: %d / %d\n", n_pca, n_cmp))
+cat(sprintf("  ordered variable features identical: %d / %d\n", n_hvg, n_cmp))
+cat(sprintf("  cluster labels identical: %d / %d\n", n_cl, n_cmp))
 
 cat("\nDone.\n")

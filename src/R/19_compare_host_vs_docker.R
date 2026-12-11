@@ -25,27 +25,13 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir  <- RUNS_DIR
 datasets  <- DATASETS
 blas_list <- c("netlib", "openblas")
 seeds     <- SEEDS
 
-DIMS    <- 30   # Must match config/experiment_params.yaml → pipeline.neighbors.dims
-K_PARAM <- 20
-RES     <- 0.8
-ALG     <- 1
-
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab); d <- choose(n, 2)
-  expected <- b * c / d; max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
 
 align_and_count_diff <- function(cl1, cl2) {
   tab <- table(cl2, cl1)
@@ -55,20 +41,11 @@ align_and_count_diff <- function(cl1, cl2) {
   sum(cl1 != cl2_aligned)
 }
 
-recluster_exact <- function(obj, seed) {
-  obj <- FindNeighbors(obj, dims = 1:DIMS, k.param = K_PARAM,
-                       nn.method = "rann", verbose = FALSE)
-  obj <- FindClusters(obj, resolution = RES, algorithm = ALG,
-                      random.seed = seed, verbose = FALSE)
-  obj
-}
-
 run_id_for <- function(ds, env, blas, seed) {
   sp <- sprintf("%03d", seed)
   paste0(ds, "__", env, "_", blas, "_t1_s", sp, "_v540")
 }
 
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("HOST vs DOCKER (same BLAS) — Annoy and RANN\n")
@@ -90,8 +67,8 @@ for (ds in datasets) {
     for (s in seeds) {
       rid_h <- run_id_for(ds, "host",   bl, s)
       rid_d <- run_id_for(ds, "docker", bl, s)
-      p_h <- rds_for(rid_h)
-      p_d <- rds_for(rid_d)
+      p_h <- run_rds(rid_h)
+      p_d <- run_rds(rid_d)
       if (!file.exists(p_h) || !file.exists(p_d)) next
 
       obj_h <- readRDS(p_h)
@@ -117,8 +94,8 @@ for (ds in datasets) {
       )
 
       # Layer 2 — RANN (re-cluster both)
-      obj_h_x <- recluster_exact(obj_h, s)
-      obj_d_x <- recluster_exact(obj_d, s)
+      obj_h_x <- recluster(obj_h, s)
+      obj_d_x <- recluster(obj_d, s)
       cl_h_r <- as.character(obj_h_x$seurat_clusters)
       cl_d_r <- as.character(obj_d_x$seurat_clusters)
       ari_r  <- adjustedRandIndex(cl_h_r, cl_d_r)
@@ -199,14 +176,13 @@ for (ds in datasets) {
   for (bl in blas_list) {
     rid_h <- run_id_for(ds, "host",   bl, 1)
     rid_d <- run_id_for(ds, "docker", bl, 1)
-    p_h <- rds_for(rid_h); p_d <- rds_for(rid_d)
+    p_h <- run_rds(rid_h); p_d <- run_rds(rid_d)
     if (!file.exists(p_h) || !file.exists(p_d)) next
     obj_h <- readRDS(p_h); obj_d <- readRDS(p_d)
     pca_h <- Embeddings(obj_h, "pca")
     pca_d <- Embeddings(obj_d, "pca")
     # Robust to sign flips per component
-    signs <- sign(colSums(pca_h * pca_d))
-    signs[signs == 0] <- 1
+    signs <- pc_signs(pca_h, pca_d)
     pca_d_aligned <- sweep(pca_d, 2, signs, "*")
     frob_raw <- sqrt(sum((pca_h - pca_d)^2))
     frob_signed <- sqrt(sum((pca_h - pca_d_aligned)^2))

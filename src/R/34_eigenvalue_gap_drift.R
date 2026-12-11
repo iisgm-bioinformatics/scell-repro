@@ -28,35 +28,33 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir <- RUNS_DIR
-datasets <- DATASETS
+# Optional argument: one of the larger datasets. Its spectrum is read from the
+# table of 47_large_dataset.R, the output carries the suffix _<dataset>, and
+# pairs whose two runs selected different variable features are pooled apart
+# (column `features`), because their PCAs are of different matrices.
+LARGE_ARG <- large_dataset_arg()
+datasets <- if (is.null(LARGE_ARG)) DATASETS else LARGE_ARG
+SUFFIX   <- if (is.null(LARGE_ARG)) "" else paste0("_", LARGE_ARG)
 seeds    <- SEEDS
 
 run_id_for <- function(ds, suffix, s) {
   sprintf("%s__%s_s%03d_v540", ds, suffix, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
-# Per-PC drift between two cell × 50 PCA embeddings, after per-component
-# sign alignment. Returns a length-50 numeric vector of max|Δ_i|.
-per_pc_drift <- function(ea, eb) {
-  signs <- sign(colSums(ea * eb))
-  signs[signs == 0] <- 1
-  eb_aligned <- sweep(eb, 2, signs, "*")
-  d <- ea - eb_aligned
-  apply(abs(d), 2, max)
-}
 
 # Load the 50-PC embedding once per (dataset, key, seed) and cache.
 # Each matrix is ~cells * 50 doubles, a few MB; 30 seeds * 3-5 keys * 4 datasets
 # fits comfortably in memory.
 load_emb <- function(ds, key, s, suffix_fn) {
   rid <- run_id_for(ds, suffix_fn(key), s)
-  path <- rds_for(rid)
+  path <- run_rds(rid)
   if (!file.exists(path)) return(NULL)
   obj <- readRDS(path)
-  Embeddings(obj, "pca")[, 1:50, drop = FALSE]
+  em <- Embeddings(obj, "pca")[, 1:50, drop = FALSE]
+  if (!is.null(LARGE_ARG)) attr(em, "hvg") <- sort(VariableFeatures(obj))
+  em
 }
 
 # =============================================================================
@@ -64,7 +62,7 @@ load_emb <- function(ds, key, s, suffix_fn) {
 # =============================================================================
 # BLAS: docker_<blas>_t1
 suffix_blas <- function(blas) sprintf("docker_%s_t1", blas)
-blas_keys   <- c("netlib", "openblas", "mkl")
+blas_keys   <- BLAS_LIBS
 blas_pairs  <- combn(blas_keys, 2, simplify = FALSE)
 
 # ISA: docker_mkl-<isa>_t1 with reference docker_mkl_t1 (mkl native).
@@ -126,6 +124,8 @@ compute_factor <- function(factor_name, keys, pairs, suffix_fn) {
     # Per-PC running max across all (pair, seed) comparisons
     pc_max <- numeric(50)
     n_comp <- 0L
+    pc_max_diff <- numeric(50)      # larger datasets: pairs with different features
+    n_comp_diff <- 0L
 
     for (pp in pairs) {
       a_key <- pp[1]; b_key <- pp[2]
@@ -134,6 +134,11 @@ compute_factor <- function(factor_name, keys, pairs, suffix_fn) {
         eb <- cache[[b_key]][[as.character(s)]]
         if (is.null(ea) || is.null(eb)) next
         d_pc <- per_pc_drift(ea, eb)
+        if (!is.null(LARGE_ARG) && !identical(attr(ea, "hvg"), attr(eb, "hvg"))) {
+          pc_max_diff <- pmax(pc_max_diff, d_pc)
+          n_comp_diff <- n_comp_diff + 1L
+          next
+        }
         pc_max <- pmax(pc_max, d_pc)
         n_comp <- n_comp + 1L
       }
@@ -145,6 +150,16 @@ compute_factor <- function(factor_name, keys, pairs, suffix_fn) {
       pc = 1:50, max_abs_drift_pooled = pc_max,
       n_comparisons = n_comp
     )
+    if (!is.null(LARGE_ARG)) {
+      cat(sprintf("  of which %d between runs with the same variable features, %d with different ones\n",
+                  n_comp, n_comp_diff))
+      out[[length(out)]][, features := "same"]
+      if (n_comp_diff > 0) out[[length(out) + 1]] <- data.table(
+        dataset = ds, factor = factor_name,
+        pc = 1:50, max_abs_drift_pooled = pc_max_diff,
+        n_comparisons = n_comp_diff, features = "different")
+      if (n_comp == 0) out[[length(out) - (n_comp_diff > 0)]] <- NULL
+    }
 
     # Free this dataset's cache before moving on
     rm(cache); gc(verbose = FALSE)
@@ -161,9 +176,14 @@ cat("EIGENVALUE-GAP DRIFT ANALYSIS\n")
 cat("=======================================================================\n")
 cat("Loading sdev / lambda / gap from sensitivity_dims_pca_variance.csv ...\n")
 
+if (is.null(LARGE_ARG)) {
 variance_dt <- fread(csv_path("sensitivity_dims_pca_variance.csv"))[order(dataset, pc)]
 variance_dt[, lambda := sdev^2]
 variance_dt[, gap    := lambda - shift(lambda, type = "lead"), by = dataset]
+} else {
+  variance_dt <- fread(csv_path(large_csv_name("large_dataset_gap_drift", LARGE_ARG)))[
+    , .(dataset, pc, lambda, gap)]
+}
 
 # Compute drift per factor
 res_blas <- compute_factor("BLAS",     blas_keys, blas_pairs, suffix_blas)
@@ -179,7 +199,7 @@ out_dt <- merge(drift_dt,
 setcolorder(out_dt, c("dataset","factor","pc","lambda","gap",
                       "max_abs_drift_pooled","n_comparisons"))
 
-fwrite(out_dt, csv_path("eigenvalue_gap_drift.csv"))
+fwrite(out_dt, csv_path(sprintf("eigenvalue_gap_drift%s.csv", SUFFIX)))
 
 cat("\n=======================================================================\n")
 cat("SUMMARY: drift x gap (Davis-Kahan invariant)\n")

@@ -28,6 +28,22 @@ source(here::here("src/R/paths.R"))
 variance_path <- csv_path("sensitivity_dims_pca_variance.csv")
 out_path      <- csv_path("eigenvalue_gap_collapse.csv")
 
+# Optional argument: one of the larger datasets. Its variance profile is not in
+# the table of 29_sensitivity_dims.R, so it is taken here in the same way (the
+# stored run of the same reference library and seed 1) and written with the
+# suffix _<dataset>, as is the gap summary.
+LARGE_ARG <- large_dataset_arg()
+if (!is.null(LARGE_ARG)) {
+  suppressPackageStartupMessages(library(Seurat))
+  obj  <- readRDS(run_rds(sprintf("%s__docker_mkl_t1_s001_v540", LARGE_ARG)))
+  sdev <- Stdev(obj, reduction = "pca"); rm(obj)
+  pct  <- 100 * sdev^2 / sum(sdev^2)
+  variance_path <- csv_path(sprintf("sensitivity_dims_pca_variance_%s.csv", LARGE_ARG))
+  out_path      <- csv_path(sprintf("eigenvalue_gap_collapse_%s.csv", LARGE_ARG))
+  fwrite(data.table(dataset = LARGE_ARG, pc = seq_along(sdev), sdev = sdev,
+                    var_pct = pct, cum_var_pct = cumsum(pct)), variance_path)
+}
+
 cat("=======================================================================\n")
 cat("EIGENVALUE-GAP COLLAPSE SUMMARY\n")
 cat("=======================================================================\n")

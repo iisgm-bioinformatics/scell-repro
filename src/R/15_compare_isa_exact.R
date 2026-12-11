@@ -14,26 +14,13 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/recluster.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir <- RUNS_DIR
 datasets <- DATASETS
 seeds    <- SEEDS
 isa_levels <- c("sse4_2", "avx2", "avx512")
 ref_isa    <- "avx512"
-
-# --- ARI ---
-adjustedRandIndex <- function(x, y) {
-  tab <- table(x, y)
-  a <- sum(choose(tab, 2))
-  b <- sum(choose(rowSums(tab), 2))
-  c <- sum(choose(colSums(tab), 2))
-  n <- sum(tab)
-  d <- choose(n, 2)
-  expected <- b * c / d
-  max_val <- (b + c) / 2
-  if (max_val == expected) return(1)
-  (a - expected) / (max_val - expected)
-}
 
 # --- Label-aligned cell diff ---
 align_and_count_diff <- function(cl1, cl2) {
@@ -43,20 +30,6 @@ align_and_count_diff <- function(cl1, cl2) {
   cl2_aligned <- mapping[cl2]
   sum(cl1 != cl2_aligned)
 }
-
-# Re-run FindNeighbors and FindClusters with EXACT KNN (RANN) on stored PCA
-recluster_exact <- function(obj, params) {
-  obj <- FindNeighbors(obj, dims=1:params$dims, k.param=params$k_param,
-                       nn.method="rann", verbose=FALSE)
-  obj <- FindClusters(obj, resolution=params$resolution, algorithm=params$algorithm,
-                       random.seed=params$seed, verbose=FALSE)
-  obj
-}
-
-# Pipeline params (must match config)
-params_default <- list(
-  dims = 30, k_param = 20, resolution = 0.8, algorithm = 1, seed = 1  # dims must match config
-)
 
 cat("=======================================================================\n")
 cat("ISA EFFECT WITH EXACT KNN (RANN, not Annoy)\n")
@@ -78,8 +51,8 @@ for (ds in datasets) {
       rid_ref  <- paste0(ds, "__docker_mkl-", ref_isa, "_t1_s", sp, "_v540")
       rid_test <- paste0(ds, "__docker_mkl-", test_isa, "_t1_s", sp, "_v540")
 
-      rds_ref  <- file.path(runs_dir, rid_ref, paste0(rid_ref, ".rds"))
-      rds_test <- file.path(runs_dir, rid_test, paste0(rid_test, ".rds"))
+      rds_ref  <- run_rds(rid_ref)
+      rds_test <- run_rds(rid_test)
 
       if (!file.exists(rds_ref) || !file.exists(rds_test)) next
 
@@ -87,11 +60,8 @@ for (ds in datasets) {
       obj_test <- readRDS(rds_test)
 
       # Re-cluster both with exact KNN, using current seed
-      params <- params_default
-      params$seed <- s
-
-      obj_ref_x  <- recluster_exact(obj_ref, params)
-      obj_test_x <- recluster_exact(obj_test, params)
+      obj_ref_x  <- recluster(obj_ref, s)
+      obj_test_x <- recluster(obj_test, s)
 
       cl_ref  <- as.character(obj_ref_x$seurat_clusters)
       cl_test <- as.character(obj_test_x$seurat_clusters)
@@ -119,7 +89,7 @@ for (ds in datasets) {
     total_cells <- {
       sp1 <- sprintf("%03d", seeds[1])
       rid1 <- paste0(ds, "__docker_mkl-", ref_isa, "_t1_s", sp1, "_v540")
-      ncol(readRDS(file.path(runs_dir, rid1, paste0(rid1, ".rds"))))
+      ncol(readRDS(run_rds(rid1)))
     }
 
     cat(sprintf("  AVX-512 vs %s (%d seeds, EXACT KNN):\n", toupper(test_isa), n_compared))

@@ -21,20 +21,19 @@ suppressPackageStartupMessages({
 })
 
 source(here::here("src/R/paths.R"))
+source(here::here("src/R/utils/metrics.R"))
 
-runs_dir   <- RUNS_DIR
 datasets   <- DATASETS
 seeds      <- SEEDS
-blas_list  <- c("netlib", "openblas", "mkl")
+blas_list  <- BLAS_LIBS
 blas_pairs <- combn(blas_list, 2, simplify = FALSE)
 
-DIMS    <- 30
-K_PARAM <- 20
+DIMS    <- PIPE_DIMS
+K_PARAM <- PIPE_K_PARAM
 
 run_id_for <- function(ds, bl, s) {
   sprintf("%s__docker_%s_t1_s%03d_v540", ds, bl, s)
 }
-rds_for <- function(rid) file.path(runs_dir, rid, paste0(rid, ".rds"))
 
 cat("=======================================================================\n")
 cat("BLAS VERIFICATION: KNN IDENTITY + PCA DRIFT BY PC RANGE\n")
@@ -59,7 +58,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid1 <- run_id_for(ds, b1, s)
       rid2 <- run_id_for(ds, b2, s)
-      p1 <- rds_for(rid1); p2 <- rds_for(rid2)
+      p1 <- run_rds(rid1); p2 <- run_rds(rid2)
       if (!file.exists(p1) || !file.exists(p2)) next
 
       obj1 <- readRDS(p1)
@@ -124,7 +123,7 @@ for (ds in datasets) {
     for (s in seeds) {
       rid1 <- run_id_for(ds, b1, s)
       rid2 <- run_id_for(ds, b2, s)
-      p1 <- rds_for(rid1); p2 <- rds_for(rid2)
+      p1 <- run_rds(rid1); p2 <- run_rds(rid2)
       if (!file.exists(p1) || !file.exists(p2)) next
 
       obj1 <- readRDS(p1)
@@ -133,8 +132,7 @@ for (ds in datasets) {
       eb <- Embeddings(obj2, "pca")
 
       # Sign alignment per component
-      signs <- sign(colSums(ea * eb))
-      signs[signs == 0] <- 1
+      signs <- pc_signs(ea, eb)
       eb_aligned <- sweep(eb, 2, signs, "*")
 
       diff_mat <- ea - eb_aligned

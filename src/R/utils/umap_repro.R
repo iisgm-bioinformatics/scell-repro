@@ -1,29 +1,26 @@
 # =============================================================================
 # umap_repro.R — Reproducible UMAP across BLAS / ISA / coretype backends
 # =============================================================================
-# A Seurat UMAP layout is not bit-identical across BLAS backends even though the
-# clustering is (ARI = 1.000). Two things differ in the PCA embedding that
-# RunUMAP consumes:
+# A Seurat UMAP layout is not always bit-identical across BLAS backends, even
+# when the clustering is (ARI = 1.000). Two things differ in the PCA embedding
+# that RunUMAP consumes:
 #   1. Sign freedom: each principal component is defined only up to a sign, and
 #      different backends may return +v or -v. RunUMAP uses the *signed*
-#      embedding, so a flipped PC changes the layout.
+#      embedding, so a flipped PC can change the layout.
 #   2. Numerical drift: ~1e-11 differences in the embedding from non-associative
 #      floating-point reduction order.
 #
-# Fixing a deterministic per-PC sign convention before RunUMAP removes source (1),
-# the dominant, discrete source of layout divergence. Because the canonicalised
-# embedding is then identical up to ~1e-11, a same-seed RunUMAP rebuilds the same
-# neighbour graph and returns the same layout: in the cases verified here
-# (mouse_brain and pbmc10k, netlib vs MKL at a fixed seed) the recipe turns a
-# raw layout difference of up to ~16 units into a bit-identical UMAP.
+# Aligning the per-PC signs before RunUMAP removes source (1). What the study
+# measured (three BLAS pairs per dataset, seed 1, alignment to a reference
+# embedding): the three pairs of mouse_brain, which differed by up to ~16 units,
+# became bit-identical; the two OpenBLAS pairs of pbmc10k and the three pairs of
+# the 68k PBMC dataset still differed after alignment. Source (2) is not
+# removed: a ~1e-11 difference can still change a nearest neighbour, so
+# bit-identity is not guaranteed for every dataset and seed.
 #
-# Two honest limits remain. (a) Determinism also requires a fixed seed.use AND
-# single-threaded uwot: the parallel UMAP optimiser is not bitwise-deterministic,
-# so set RCPP_PARALLEL_NUM_THREADS=1. (b) Source (2) is not removed: in principle
-# the ~1e-11 drift could flip a near-degenerate nearest neighbour and perturb the
-# layout, so bit-identity is not guaranteed for every dataset/seed. Treat this as
-# a recipe that eliminates sign-driven irreproducibility, verified bit-identical
-# on the tested cases, not a universal guarantee.
+# A fixed seed.use is required. With it, the layout did not depend on the
+# number of threads available to uwot in the study's test (1, 2 and 4 threads).
+# The self-contained convention (no reference) was not tested separately.
 # =============================================================================
 
 #' Deterministic per-PC sign vector for a PCA embedding
